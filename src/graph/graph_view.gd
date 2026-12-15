@@ -2,16 +2,21 @@ extends Control
 ## P3 - visual logic graph editor.
 ##
 ## Layout: toolbar (graph selector + canvas actions), GraphEdit canvas,
-## inspector + live Lua preview on the right, a searchable node palette and
-## controller-friendly dialogs on top.
+## inspector + live Lua preview on the right (or the execution trace panel),
+## a validation strip, a quick-add palette and controller-friendly dialogs.
+##
+## Trace mode simulates the graph in GDScript (no Lua runtime): steps are
+## revealed one at a time, the current node is highlighted, inline badges show
+## last values and a linear list shows what ran / what happens next.
 ##
 ## Controller: d-pad navigates controls, A opens the palette on the canvas,
 ## B closes/deselects, X deletes the selected node (with confirm), L/R cycle
 ## between canvas / inspector / preview. Mouse and keyboard do the same.
 
 const SIDE_WIDTH := 330
-const PALETTE_SIZE := Vector2(560, 440)
+const PALETTE_SIZE := Vector2(600, 460)
 const NODE_SIZE_ESTIMATE := Vector2(212, 120)
+const TRACE_INTERVAL := 0.35
 
 var _model: GraphModel
 var _current_graph_id := ""
@@ -21,6 +26,7 @@ var _syncing := false
 var _spawn_counter := 0
 var _fitted_graphs := {}
 var _ignore_project_changed := false
+var _main_root: VBoxContainer
 
 var _graph_edit: GraphEdit
 var _graph_selector: OptionButton
@@ -28,14 +34,44 @@ var _zoom_label: Label
 var _snap_button: Button
 var _toolbar_first: Button
 var _inspector_body: VBoxContainer
+var _inspector_panel: PanelContainer
 var _preview: CodeEdit
 var _preview_file_label: Label
+var _preview_panel: PanelContainer
 var _warnings_label: Label
+
+## Trace mode
+var _trace_mode := false
+var _trace: GraphTrace
+var _trace_panel: PanelContainer
+var _trace_list: VBoxContainer
+var _trace_scroll: ScrollContainer
+var _trace_vars: HFlowContainer
+var _trace_progress: Label
+var _trace_step_button: Button
+var _trace_continue_button: Button
+var _trace_rows: Array = []
+var _trace_playing := false
+var _trace_accum := 0.0
+var _trace_mode_button: Button
+
+## Validation
+var _validation_label: Label
+var _validation_issues: Array = []
+
+## Focus trapping for overlays
+var _bg_focus_lock := 0
+var _focus_restore := {}
 
 var _palette_layer: Control
 var _palette_search: LineEdit
-var _palette_list: ItemList
+var _palette_grid: GridContainer
+var _palette_categories: HBoxContainer
+var _palette_recent_row: HBoxContainer
+var _palette_buttons: Array = []
 var _palette_items: Array = []
+var _palette_category := ""
+var _recent_adds: Array = []
 var _palette_target_pos := Vector2.ZERO
 var _palette_prev_focus: Control
 var _pending_link := {}
@@ -73,6 +109,21 @@ func _apply_debug_extra(extra: String) -> void:
 			_open_palette_center()
 			_palette_search.text = "lua"
 			_refill_palette("lua")
+		"trace":
+			_set_trace_mode(true)
+			for i in 5:
+				if _trace != null:
+					_trace.step()
+			_update_trace_ui()
+		"trace_end":
+			_set_trace_mode(true)
+			if _trace != null:
+				_trace.run_to_end()
+			_update_trace_ui()
+		"errors":
+			_model.add_node("action_print", Vector2(160, 360), {"text": ""})
+			_model.add_node("branch_if", Vector2(420, 380))
+			_commit(true, true)
 		"inspector", "selected":
 			var target := int(_model.nodes[0].id)
 			for n in _model.nodes:
@@ -96,12 +147,20 @@ func _apply_debug_extra(extra: String) -> void:
 			_confirm_delete_nodes([_selected_id])
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _zoom_label != null and _graph_edit != null:
 		var z := int(round(_graph_edit.zoom * 100.0))
 		var text := "%d%%" % z
 		if _zoom_label.text != text:
 			_zoom_label.text = text
+	if _trace_mode and _trace_playing and _trace != null:
+		_trace_accum += delta
+		if _trace_accum >= TRACE_INTERVAL:
+			_trace_accum = 0.0
+			if _trace.step():
+				_update_trace_ui()
+			else:
+				_set_trace_playing(false)
 
 
 # --------------------------------------------------------------------------
@@ -113,8 +172,10 @@ func _build() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_theme_constant_override("separation", 8)
 	add_child(root)
+	_main_root = root
 
 	root.add_child(_build_toolbar())
+	root.add_child(_build_validation_strip())
 
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -125,7 +186,7 @@ func _build() -> void:
 
 	var hint := Label.new()
 	hint.theme_type_variation = "Faint"
-	hint.text = "A add node · B deselect · X delete · L/R switch panels · d-pad moves the selected node · right-click canvas for the palette"
+	hint.text = "A add node · B deselect · X delete · L/R switch panels · d-pad moves the selected node · Trace steps through logic"
 	root.add_child(hint)
 
 	_build_palette()
@@ -152,7 +213,7 @@ func _build_toolbar() -> Control:
 	row.add_child(tag)
 
 	_graph_selector = OptionButton.new()
-	_graph_selector.custom_minimum_size = Vector2(128, 0)
+	_graph_selector.custom_minimum_size = Vector2(112, 0)
 	_graph_selector.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_graph_selector.item_selected.connect(_on_graph_selected)
 	row.add_child(_graph_selector)
@@ -166,6 +227,12 @@ func _build_toolbar() -> Control:
 	_toolbar_first.theme_type_variation = "PrimaryButton"
 	_toolbar_first.add_theme_font_size_override("font_size", 14)
 	row.add_child(_toolbar_first)
+
+	_trace_mode_button = _tool_button("Trace", "Step through the graph with live values", func() -> void:
+		_set_trace_mode(_trace_mode_button.button_pressed))
+	_trace_mode_button.toggle_mode = true
+	_trace_mode_button.add_theme_font_size_override("font_size", 14)
+	row.add_child(_trace_mode_button)
 
 	row.add_child(_tool_button("-", "Zoom out", func() -> void: _set_zoom(_graph_edit.zoom - 0.1)))
 	_zoom_label = Label.new()
@@ -181,7 +248,7 @@ func _build_toolbar() -> Control:
 	_snap_button.toggle_mode = true
 	_snap_button.button_pressed = true
 	row.add_child(_snap_button)
-	row.add_child(_tool_button("Arrange", "Auto-arrange and fit the graph", _arrange_nodes))
+	row.add_child(_tool_button("Fit", "Auto-arrange and fit the graph", _arrange_nodes))
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -190,6 +257,19 @@ func _build_toolbar() -> Control:
 	row.add_child(_tool_button("Export Lua", "Write this graph to graph_<id>.lua", _export_lua))
 	row.add_child(_tool_button("Insert call", "Add graph calls to main.lua", _insert_call))
 	return bar
+
+
+func _build_validation_strip() -> Control:
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 4)
+	margin.add_theme_constant_override("margin_right", 4)
+	_validation_label = Label.new()
+	_validation_label.theme_type_variation = "Faint"
+	_validation_label.clip_text = true
+	_validation_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_validation_label.text = "No graph"
+	margin.add_child(_validation_label)
+	return margin
 
 
 func _build_canvas() -> Control:
@@ -259,6 +339,7 @@ func _build_side_panel() -> Control:
 	insp.theme_type_variation = "Raised"
 	insp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	side.add_child(insp)
+	_inspector_panel = insp
 	var insp_v := VBoxContainer.new()
 	insp_v.add_theme_constant_override("separation", 8)
 	insp.add_child(insp_v)
@@ -290,6 +371,7 @@ func _build_side_panel() -> Control:
 	prev.theme_type_variation = "Raised"
 	prev.custom_minimum_size = Vector2(0, 232)
 	side.add_child(prev)
+	_preview_panel = prev
 	var prev_v := VBoxContainer.new()
 	prev_v.add_theme_constant_override("separation", 6)
 	prev.add_child(prev_v)
@@ -321,7 +403,390 @@ func _build_side_panel() -> Control:
 	_warnings_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_warnings_label.visible = false
 	prev_v.add_child(_warnings_label)
+
+	_trace_panel = _build_trace_panel()
+	side.add_child(_trace_panel)
 	return side
+
+
+# --------------------------------------------------------------------------
+# Trace panel
+# --------------------------------------------------------------------------
+
+func _build_trace_panel() -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.theme_type_variation = "Raised"
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.visible = false
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	panel.add_child(v)
+
+	var head := HBoxContainer.new()
+	var title := Label.new()
+	title.text = "EXECUTION"
+	title.theme_type_variation = "Badge"
+	head.add_child(title)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(sp)
+	_trace_progress = Label.new()
+	_trace_progress.theme_type_variation = "Faint"
+	_trace_progress.text = "ready"
+	head.add_child(_trace_progress)
+	v.add_child(head)
+
+	var controls := HBoxContainer.new()
+	controls.add_theme_constant_override("separation", 6)
+	_trace_step_button = Button.new()
+	_trace_step_button.text = "Step"
+	_trace_step_button.theme_type_variation = "PrimaryButton"
+	_trace_step_button.add_theme_font_size_override("font_size", 14)
+	_trace_step_button.pressed.connect(_on_trace_step)
+	controls.add_child(_trace_step_button)
+	_trace_continue_button = Button.new()
+	_trace_continue_button.text = "Continue"
+	_trace_continue_button.theme_type_variation = "GhostButton"
+	_trace_continue_button.add_theme_font_size_override("font_size", 14)
+	_trace_continue_button.pressed.connect(_on_trace_continue)
+	controls.add_child(_trace_continue_button)
+	var reset := Button.new()
+	reset.text = "Reset"
+	reset.theme_type_variation = "GhostButton"
+	reset.add_theme_font_size_override("font_size", 14)
+	reset.pressed.connect(_on_trace_reset)
+	controls.add_child(reset)
+	v.add_child(controls)
+
+	var vcap := Label.new()
+	vcap.text = "VARIABLES"
+	vcap.theme_type_variation = "Badge"
+	v.add_child(vcap)
+	_trace_vars = HFlowContainer.new()
+	_trace_vars.add_theme_constant_override("h_separation", 6)
+	_trace_vars.add_theme_constant_override("v_separation", 4)
+	v.add_child(_trace_vars)
+
+	var sep := HSeparator.new()
+	v.add_child(sep)
+
+	_trace_scroll = ScrollContainer.new()
+	_trace_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_trace_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(_trace_scroll)
+	_trace_list = VBoxContainer.new()
+	_trace_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_trace_list.add_theme_constant_override("separation", 2)
+	_trace_scroll.add_child(_trace_list)
+	return panel
+
+
+# --------------------------------------------------------------------------
+# Trace mode
+# --------------------------------------------------------------------------
+
+func _set_trace_mode(on: bool) -> void:
+	_trace_mode = on
+	if _trace_mode_button != null:
+		_trace_mode_button.set_pressed_no_signal(on)
+	_inspector_panel.visible = not on
+	_preview_panel.visible = not on
+	_trace_panel.visible = on
+	if on:
+		_rebuild_trace()
+	else:
+		_set_trace_playing(false)
+		for id in _node_views:
+			(_node_views[id] as GraphNodeView).clear_trace()
+
+
+func _rebuild_trace() -> void:
+	if _model == null:
+		return
+	_trace = GraphTrace.new()
+	_trace.build(_model)
+	_set_trace_playing(false)
+	_build_trace_rows()
+	_update_trace_ui()
+
+
+func _build_trace_rows() -> void:
+	_clear_children(_trace_list)
+	_trace_rows.clear()
+	if _trace == null:
+		return
+	for i in _trace.steps.size():
+		var row := _make_trace_row(i, _trace.steps[i])
+		_trace_list.add_child(row)
+		_trace_rows.append(row)
+
+
+func _make_trace_row(index: int, step: Dictionary) -> Control:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel",
+		_stylebox(Color(0, 0, 0, 0), 6, Color(0, 0, 0, 0), 0, 6, 3))
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var step_id := int(step.get("node_id", 0))
+	panel.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed \
+				and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			_trace_focus_node(step_id))
+
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	panel.add_child(h)
+
+	var indent := Control.new()
+	indent.custom_minimum_size = Vector2(mini(int(step.get("depth", 0)), 6) * 10, 0)
+	h.add_child(indent)
+
+	var glyph := Label.new()
+	glyph.text = _trace_glyph(step)
+	glyph.add_theme_font_size_override("font_size", 12)
+	glyph.add_theme_color_override("font_color", _trace_step_color(step))
+	glyph.custom_minimum_size = Vector2(18, 0)
+	h.add_child(glyph)
+
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", -1)
+	h.add_child(box)
+
+	var title := Label.new()
+	title.text = String(step.get("title", "?"))
+	title.add_theme_font_size_override("font_size", 13)
+	box.add_child(title)
+
+	var detail_text := String(step.get("detail", ""))
+	if detail_text != "":
+		var detail := Label.new()
+		detail.text = detail_text
+		detail.add_theme_font_size_override("font_size", 12)
+		detail.add_theme_color_override("font_color", ThemeFactory.TEXT_DIM)
+		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(detail)
+
+	var reason_text := String(step.get("reason", ""))
+	if reason_text != "":
+		var reason := Label.new()
+		reason.text = "↳ " + reason_text
+		reason.add_theme_font_size_override("font_size", 12)
+		reason.add_theme_color_override("font_color", ThemeFactory.AMBER)
+		reason.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(reason)
+
+	var value := String(step.get("value", ""))
+	if value != "":
+		var chip := Label.new()
+		chip.text = value
+		chip.add_theme_font_size_override("font_size", 12)
+		chip.add_theme_color_override("font_color", _trace_step_color(step))
+		h.add_child(chip)
+
+	panel.set_meta("trace_index", index)
+	return panel
+
+
+func _trace_glyph(step: Dictionary) -> String:
+	match String(step.get("kind", "")):
+		"event":
+			return "▶"
+		"branch":
+			return "◇"
+		"action":
+			return "●"
+		"lua":
+			return "{ }"
+		"error":
+			return "✕"
+		"warning":
+			return "⚠"
+	return "·"
+
+
+func _trace_step_color(step: Dictionary) -> Color:
+	match String(step.get("state", "")):
+		"branch_true":
+			return ThemeFactory.MINT
+		"branch_false":
+			return ThemeFactory.AMBER
+		"error":
+			return ThemeFactory.RED
+		"warning":
+			return ThemeFactory.AMBER
+	match String(step.get("kind", "")):
+		"event":
+			return ThemeFactory.MINT
+		"branch", "logic":
+			return ThemeFactory.VIOLET
+		"lua":
+			return ThemeFactory.AMBER
+		"action":
+			return ThemeFactory.CYAN
+	return ThemeFactory.TEXT_DIM
+
+
+func _update_trace_ui() -> void:
+	if _trace == null:
+		return
+	_trace_progress.text = _trace.progress_text()
+
+	for i in _trace_rows.size():
+		var row: Control = _trace_rows[i]
+		var is_current := i == _trace.cursor
+		var is_done := i < _trace.cursor
+		row.modulate = Color(1, 1, 1, 1.0 if (is_current or is_done) else 0.42)
+		if is_current:
+			row.add_theme_stylebox_override("panel",
+				_stylebox(Color(ThemeFactory.VIOLET, 0.20), 6,
+					Color(ThemeFactory.VIOLET, 0.7), 1, 6, 3))
+		else:
+			row.add_theme_stylebox_override("panel",
+				_stylebox(Color(0, 0, 0, 0), 6, Color(0, 0, 0, 0), 0, 6, 3))
+
+	_clear_children(_trace_vars)
+	if _trace.variables.is_empty():
+		var none := Label.new()
+		none.text = "none yet"
+		none.theme_type_variation = "Faint"
+		none.add_theme_font_size_override("font_size", 12)
+		_trace_vars.add_child(none)
+	else:
+		for key in _trace.variables:
+			_trace_vars.add_child(_chip("%s = %s" % [String(key), str(_trace.variables[key])],
+				ThemeFactory.MINT))
+
+	for id in _node_views:
+		var view := _node_views[id] as GraphNodeView
+		if _trace.node_values.has(id):
+			view.set_trace(String(_trace.node_values[id]),
+				String(_trace.node_states.get(id, "done")))
+		else:
+			view.clear_trace()
+
+	var current := _trace.current_node_id()
+	if current != 0 and _node_views.has(current):
+		var cv := _node_views[current] as GraphNodeView
+		cv.set_trace(String(_trace.node_values.get(current, "")), "current")
+		_graph_edit.set_selected(cv)
+		_ensure_node_visible(cv)
+
+	if _trace.cursor >= 0 and _trace.cursor < _trace_rows.size():
+		_trace_scroll.ensure_control_visible(_trace_rows[_trace.cursor])
+
+
+func _on_trace_step() -> void:
+	if _trace == null:
+		_rebuild_trace()
+	_set_trace_playing(false)
+	if not _trace.step():
+		App.toast("Trace finished")
+	_update_trace_ui()
+
+
+func _on_trace_continue() -> void:
+	if _trace == null:
+		_rebuild_trace()
+	if _trace.is_finished():
+		_trace.reset()
+		_update_trace_ui()
+	_set_trace_playing(not _trace_playing)
+
+
+func _on_trace_reset() -> void:
+	_set_trace_playing(false)
+	if _trace != null:
+		_trace.reset()
+	_update_trace_ui()
+
+
+func _set_trace_playing(on: bool) -> void:
+	_trace_playing = on
+	_trace_accum = 0.0
+	if _trace_continue_button != null:
+		_trace_continue_button.text = "Pause" if on else "Continue"
+
+
+func _trace_focus_node(id: int) -> void:
+	if id <= 0 or not _node_views.has(id):
+		return
+	var view := _node_views[id] as GraphNodeView
+	_graph_edit.set_selected(view)
+	_ensure_node_visible(view)
+
+
+func _ensure_node_visible(view: GraphNode) -> void:
+	if view == null or _graph_edit == null:
+		return
+	var z := maxf(_graph_edit.zoom, 0.01)
+	var pos := view.position_offset * z
+	var size := view.size * z
+	var visible_rect := Rect2(_graph_edit.scroll_offset, _graph_edit.size)
+	if visible_rect.encloses(Rect2(pos, size)):
+		return
+	_graph_edit.scroll_offset = (pos - (_graph_edit.size - size) * 0.5).max(Vector2.ZERO)
+
+
+# --------------------------------------------------------------------------
+# Validation
+# --------------------------------------------------------------------------
+
+func _sync_validation() -> void:
+	if _validation_label == null:
+		return
+	if _model == null:
+		_validation_issues = []
+		_validation_label.text = "No graph"
+		return
+	_validation_issues = GraphValidation.validate(_model)
+	var summary := GraphValidation.summarize(_validation_issues)
+	var errors := GraphValidation.has_errors(_validation_issues)
+	if _validation_issues.is_empty():
+		_validation_label.text = "✓ " + summary
+		_validation_label.add_theme_color_override("font_color", ThemeFactory.MINT)
+	else:
+		_validation_label.text = ("✕ " if errors else "⚠ ") + summary
+		_validation_label.add_theme_color_override("font_color",
+			ThemeFactory.RED if errors else ThemeFactory.AMBER)
+	for id in _node_views:
+		var view := _node_views[id] as GraphNodeView
+		view.set_issues(GraphValidation.node_issues(_validation_issues, int(id)))
+
+
+# --------------------------------------------------------------------------
+# Focus trapping for overlays
+# --------------------------------------------------------------------------
+
+func _lock_background_focus() -> void:
+	if _bg_focus_lock == 0:
+		_focus_restore.clear()
+		for c in _all_controls(_main_root):
+			if c.focus_mode != Control.FOCUS_NONE:
+				_focus_restore[c] = c.focus_mode
+				c.focus_mode = Control.FOCUS_NONE
+	_bg_focus_lock += 1
+
+
+func _unlock_background_focus() -> void:
+	if _bg_focus_lock == 0:
+		return
+	_bg_focus_lock -= 1
+	if _bg_focus_lock == 0:
+		for c in _focus_restore:
+			if is_instance_valid(c):
+				c.focus_mode = _focus_restore[c]
+		_focus_restore.clear()
+
+
+func _all_controls(root: Node) -> Array:
+	var out: Array = []
+	if root == null:
+		return out
+	for child in root.get_children():
+		if child is Control:
+			out.append(child)
+		out.append_array(_all_controls(child))
+	return out
 
 
 # --------------------------------------------------------------------------
@@ -371,6 +836,9 @@ func _open_graph(id: String) -> void:
 	_syncing = false
 	_refresh_inspector()
 	_refresh_preview()
+	_sync_validation()
+	if _trace_mode:
+		_rebuild_trace()
 	_refresh_graph_selector()
 	if not _fitted_graphs.has(id):
 		_fitted_graphs[id] = true
@@ -382,7 +850,8 @@ func _flush_model() -> void:
 		App.project.graphs[_model.graph_id] = _model.to_dict()
 
 
-func _commit(rebuild_canvas := false, rebuild_inspector := false) -> void:
+func _commit(rebuild_canvas := false, rebuild_inspector := false,
+		logic_changed := true) -> void:
 	if _model == null or App.project == null:
 		return
 	App.project.graphs[_model.graph_id] = _model.to_dict()
@@ -393,6 +862,10 @@ func _commit(rebuild_canvas := false, rebuild_inspector := false) -> void:
 	if rebuild_inspector:
 		_refresh_inspector()
 	_refresh_preview()
+	if logic_changed:
+		_sync_validation()
+		if _trace_mode:
+			_rebuild_trace()
 
 
 func _on_project_changed() -> void:
@@ -513,7 +986,7 @@ func _on_end_node_move() -> void:
 	for id in _node_views:
 		var v: GraphNode = _node_views[id]
 		_model.set_node_pos(int(id), v.position_offset)
-	_commit(false, false)
+	_commit(false, false, false)
 
 
 func _on_popup_request(at_position: Vector2) -> void:
@@ -574,7 +1047,7 @@ func _arrange_nodes() -> void:
 	for id in _node_views:
 		var v: GraphNode = _node_views[id]
 		_model.set_node_pos(int(id), v.position_offset)
-	_commit(false, false)
+	_commit(false, false, false)
 	_fit_content()
 
 
@@ -990,17 +1463,30 @@ func _build_palette() -> void:
 	_palette_search.clear_button_enabled = true
 	_palette_search.text_changed.connect(_refill_palette)
 	_palette_search.text_submitted.connect(func(_t: String) -> void:
-		var picked := _palette_selected_type()
+		var picked := _palette_first_type()
 		if picked != "":
 			_add_node_from_palette(picked))
 	v.add_child(_palette_search)
 
-	_palette_list = ItemList.new()
-	_palette_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_palette_list.custom_minimum_size = Vector2(0, 280)
-	_palette_list.item_activated.connect(_on_palette_item_activated)
-	_style_item_list(_palette_list)
-	v.add_child(_palette_list)
+	_palette_recent_row = HBoxContainer.new()
+	_palette_recent_row.add_theme_constant_override("separation", 4)
+	v.add_child(_palette_recent_row)
+
+	_palette_categories = HBoxContainer.new()
+	_palette_categories.add_theme_constant_override("separation", 4)
+	v.add_child(_palette_categories)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(scroll)
+
+	_palette_grid = GridContainer.new()
+	_palette_grid.columns = 2
+	_palette_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_palette_grid.add_theme_constant_override("h_separation", 6)
+	_palette_grid.add_theme_constant_override("v_separation", 6)
+	scroll.add_child(_palette_grid)
 
 
 func _open_palette(at: Vector2, pending := {}) -> void:
@@ -1009,11 +1495,13 @@ func _open_palette(at: Vector2, pending := {}) -> void:
 	_palette_target_pos = at
 	_pending_link = pending
 	_palette_prev_focus = get_viewport().gui_get_focus_owner()
+	_lock_background_focus()
 	_palette_search.text = ""
+	_palette_category = ""
+	_rebuild_palette_categories()
 	_refill_palette("")
 	_palette_layer.visible = true
 	_palette_search.grab_focus()
-	_trap_focus([_palette_search, _palette_list])
 
 
 func _open_palette_center() -> void:
@@ -1023,38 +1511,123 @@ func _open_palette_center() -> void:
 func _close_palette() -> void:
 	_palette_layer.visible = false
 	_pending_link = {}
+	_unlock_background_focus()
 	if _palette_prev_focus != null and is_instance_valid(_palette_prev_focus):
 		_palette_prev_focus.grab_focus()
-	else:
+	elif _graph_edit != null:
 		_graph_edit.grab_focus()
 
 
+func _rebuild_palette_categories() -> void:
+	_clear_children(_palette_categories)
+	var group := ButtonGroup.new()
+	var categories := [
+		["All", ""],
+		["Events", GraphNodeDefs.FAMILY_EVENT],
+		["Actions", GraphNodeDefs.FAMILY_ACTION],
+		["Logic", GraphNodeDefs.FAMILY_LOGIC],
+		["Lua", GraphNodeDefs.FAMILY_LUA],
+	]
+	for pair in categories:
+		var category := String(pair[1])
+		var b := Button.new()
+		b.text = String(pair[0])
+		b.theme_type_variation = "ModeButton"
+		b.toggle_mode = true
+		b.button_group = group
+		b.button_pressed = category == _palette_category
+		b.add_theme_font_size_override("font_size", 13)
+		b.pressed.connect(func() -> void:
+			_palette_category = category
+			_refill_palette(_palette_search.text))
+		_palette_categories.add_child(b)
+
+
 func _refill_palette(query: String) -> void:
-	_palette_items = GraphNodeDefs.filter(query)
-	_palette_list.clear()
+	_palette_items = GraphNodeDefs.filter(query, _palette_category)
+	_clear_children(_palette_grid)
+	_palette_buttons.clear()
 	for t in _palette_items:
-		var idx := _palette_list.add_item("%s  ·  %s" % [GraphNodeDefs.title(t),
-			GraphNodeDefs.family_label(t)])
-		_palette_list.set_item_tooltip(idx, GraphNodeDefs.description(t))
-		_palette_list.set_item_custom_fg_color(idx, GraphNodeDefs.family_color(t))
-	if _palette_list.item_count > 0:
-		_palette_list.select(0)
-
-
-func _palette_selected_type() -> String:
+		var b := _palette_node_button(String(t))
+		_palette_grid.add_child(b)
+		_palette_buttons.append(b)
 	if _palette_items.is_empty():
-		return ""
-	var sel := _palette_list.get_selected_items()
-	var idx := int(sel[0]) if sel.size() > 0 else 0
-	if idx < 0 or idx >= _palette_items.size():
-		idx = 0
-	return String(_palette_items[idx])
+		var none := Label.new()
+		none.text = "No nodes match."
+		none.theme_type_variation = "Faint"
+		_palette_grid.add_child(none)
+	_build_recent_row(query)
 
 
-func _on_palette_item_activated(index: int) -> void:
-	if index < 0 or index >= _palette_items.size():
+func _palette_node_button(type_name: String) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(0, 44)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.theme_type_variation = "GhostButton"
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.add_theme_font_size_override("font_size", 14)
+	b.text = "%s  %s" % [_family_glyph(type_name), GraphNodeDefs.title(type_name)]
+	b.tooltip_text = GraphNodeDefs.description(type_name)
+	b.add_theme_color_override("font_color", GraphNodeDefs.family_color(type_name))
+	var t := type_name
+	b.pressed.connect(func() -> void: _add_node_from_palette(t))
+	return b
+
+
+func _family_glyph(type_name: String) -> String:
+	match GraphNodeDefs.family(type_name):
+		GraphNodeDefs.FAMILY_EVENT:
+			return "▶"
+		GraphNodeDefs.FAMILY_ACTION:
+			return "●"
+		GraphNodeDefs.FAMILY_LOGIC:
+			return "◆"
+		GraphNodeDefs.FAMILY_LUA:
+			return "{ }"
+	return "·"
+
+
+func _build_recent_row(query: String) -> void:
+	_clear_children(_palette_recent_row)
+	var recents := _recent_types()
+	_palette_recent_row.visible = query.strip_edges() == "" and not recents.is_empty()
+	if not _palette_recent_row.visible:
 		return
-	_add_node_from_palette(String(_palette_items[index]))
+	var caption := Label.new()
+	caption.text = "RECENT"
+	caption.theme_type_variation = "Badge"
+	caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_palette_recent_row.add_child(caption)
+	for t in recents.slice(0, 5):
+		var type_name := String(t)
+		var b := Button.new()
+		b.text = GraphNodeDefs.title(type_name)
+		b.theme_type_variation = "GhostButton"
+		b.add_theme_font_size_override("font_size", 13)
+		b.add_theme_color_override("font_color", GraphNodeDefs.family_color(type_name))
+		b.pressed.connect(func() -> void: _add_node_from_palette(type_name))
+		_palette_recent_row.add_child(b)
+
+
+func _recent_types() -> Array:
+	var out: Array = _recent_adds.duplicate()
+	if _model != null:
+		var sorted_nodes := _model.nodes.duplicate()
+		sorted_nodes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return int(a.id) > int(b.id))
+		for n in sorted_nodes:
+			var t := String(n.type)
+			if not out.has(t):
+				out.append(t)
+	return out
+
+
+func _palette_first_button() -> Control:
+	return _palette_buttons[0] if not _palette_buttons.is_empty() else null
+
+
+func _palette_first_type() -> String:
+	return String(_palette_items[0]) if not _palette_items.is_empty() else ""
 
 
 func _add_node_from_palette(type_name: String) -> void:
@@ -1065,6 +1638,10 @@ func _add_node_from_palette(type_name: String) -> void:
 	if node.is_empty():
 		return
 	var nid := int(node.id)
+	_recent_adds.erase(type_name)
+	_recent_adds.push_front(type_name)
+	if _recent_adds.size() > 6:
+		_recent_adds.resize(6)
 	if not pending.is_empty():
 		_try_pending_link(nid, pending)
 	_pending_link = {}
@@ -1191,6 +1768,7 @@ func _prepare_modal() -> void:
 
 func _open_modal(controls: Array) -> void:
 	_modal_layer.visible = true
+	_lock_background_focus()
 	_trap_focus(controls)
 	if not controls.is_empty():
 		(controls[0] as Control).grab_focus()
@@ -1198,6 +1776,7 @@ func _open_modal(controls: Array) -> void:
 
 func _close_modal() -> void:
 	_modal_layer.visible = false
+	_unlock_background_focus()
 	if _modal_prev_focus != null and is_instance_valid(_modal_prev_focus):
 		_modal_prev_focus.grab_focus()
 
@@ -1405,7 +1984,7 @@ func _input(event: InputEvent) -> void:
 	var step := 20.0 if _graph_edit.snapping_enabled else 8.0
 	v.position_offset += dir * step
 	_model.set_node_pos(_selected_id, v.position_offset)
-	_commit(false, false)
+	_commit(false, false, false)
 	get_viewport().set_input_as_handled()
 
 
@@ -1420,7 +1999,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_close_palette()
 			get_viewport().set_input_as_handled()
 		elif event.is_action_pressed(&"ui_down") and _palette_search.has_focus():
-			_palette_list.grab_focus()
+			var first := _palette_first_button()
+			if first != null:
+				first.grab_focus()
 			get_viewport().set_input_as_handled()
 		return
 	if not _is_focus_inside():
@@ -1476,6 +2057,12 @@ func _panel_targets() -> Array:
 	if _palette_layer != null and _palette_layer.visible:
 		out.append(_palette_search)
 	out.append(_graph_edit)
+	if _trace_mode:
+		if _trace_step_button != null:
+			out.append(_trace_step_button)
+		if _trace_continue_button != null:
+			out.append(_trace_continue_button)
+		return out
 	var first := _first_focusable(_inspector_body)
 	if first != null:
 		out.append(first)
@@ -1494,7 +2081,7 @@ func _cycle_panel(dir: int) -> void:
 		if t == current or t.is_ancestor_of(current):
 			idx = i
 			break
-		if t != _graph_edit and t != _preview and t != _palette_search \
+		if not _trace_mode and t != _graph_edit and t != _preview and t != _palette_search \
 				and _inspector_body.is_ancestor_of(current) and _inspector_body.is_ancestor_of(t):
 			idx = i
 			break

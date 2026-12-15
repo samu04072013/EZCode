@@ -7,11 +7,13 @@ compile to real Lua 5.4 that is always visible in the read-only preview pane.
 
 | File | Role |
 | --- | --- |
-| `graph_view.tscn` / `graph_view.gd` | Editor UI: toolbar, GraphEdit canvas, palette, inspector, Lua preview, dialogs |
+| `graph_view.tscn` / `graph_view.gd` | Editor UI: toolbar, GraphEdit canvas, quick-add palette, inspector, Lua preview, trace panel, dialogs |
 | `graph_model.gd` | Pure data model + connection validation + project serialization |
 | `graph_codegen.gd` | Graph -> Lua compiler and `main.lua` bridge insertion |
+| `graph_trace.gd` | GDScript execution simulator for Trace mode (no Lua runtime needed) |
+| `graph_validation.gd` | Static checks: broken ports, unreachable nodes, cycles, empty props, dead events |
 | `node_defs.gd` | Node type registry: ports, properties, family colors, palette filter |
-| `graph_node.gd` | One canvas node (`GraphNode` subclass): family-tinted title bar, port rows, summary |
+| `graph_node.gd` | One canvas node (`GraphNode` subclass): family title bar, port rows, summary, trace badge, issue marker |
 
 Everything except `graph_view.gd` / `graph_node.gd` is UI-free and covered by
 `tests/unit/test_graph_editor.gd` under the headless runner.
@@ -78,6 +80,29 @@ end
 `start()` / `update(dt)` and calls the generated functions (input events are
 polled inside update).
 
+## Trace mode and validation
+
+"Trace" in the toolbar switches the right column to a linear execution view.
+`GraphTrace` walks every event chain exactly like the code generator would and
+records steps (indentation, what the node did, why a branch was taken, variable
+snapshots). Step / Continue / Reset reveal the steps one at a time; the current
+node is highlighted and each node shows an inline badge with its last value.
+Simple values and conditions are evaluated with Godot's `Expression` parser;
+anything it cannot parse (`btn("a")`, Lua-only syntax) is shown verbatim and
+treated as false in a condition.
+
+The strip under the toolbar always summarizes `GraphValidation`: broken ports,
+unreachable nodes, execution cycles, empty required properties, events with
+nothing connected. Nodes carry the matching marker (`✕ ... +N` / `⚠ ... +N`).
+
+## Quick-add palette
+
+The palette is a controller-first picker: search field, a RECENT row (types
+already used in this graph plus recently added ones), category chips
+(All / Events / Actions / Logic / Lua) and a two-column grid of node buttons
+with family glyphs and colors. Background controls lose focus while it is open,
+so d-pad focus cannot escape the overlay.
+
 ## Controls
 
 - Canvas: A / click "Node" opens the palette, B deselects, X deletes the
@@ -95,6 +120,8 @@ polled inside update).
 ```bash
 tests/run_tests.sh
 godot --path . tools/capture.tscn -- --out=evidence/build/p3/graph_tv.png --tool=graph --mode=tv
+godot --path . tools/capture.tscn -- --out=evidence/build/p3/graph_trace.png --tool=graph --mode=tv --extra=trace
+godot --path . tools/capture.tscn -- --out=evidence/build/p3/graph_errors.png --tool=graph --mode=tv --extra=errors
 godot --path . tools/capture.tscn -- --out=evidence/build/p3/graph_tv_palette.png --tool=graph --mode=tv --extra=palette
 godot --path . tools/capture.tscn -- --out=evidence/build/p3/graph_tv_inspector.png --tool=graph --mode=tv --extra=inspector
 godot --path . tools/capture.tscn -- --out=evidence/build/p3/graph_tv_link.png --tool=graph --mode=tv --extra=link

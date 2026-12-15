@@ -304,3 +304,227 @@ func test_lua_target_sanitizing() -> void:
 	assert_eq(GraphCodegen.lua_target("player.hp"), "player.hp")
 	assert_eq(GraphCodegen.lua_target("end"), "_G[\"end\"]")
 	assert_eq(GraphCodegen.lua_target("my var"), "_G[\"my var\"]")
+
+
+# --------------------------------------------------------------------------
+# Trace engine
+# --------------------------------------------------------------------------
+
+func test_trace_linear_chain() -> void:
+	var g := GraphModel.create("trace_linear")
+	var start := g.add_node("event_on_start", Vector2.ZERO)
+	var p := g.add_node("action_print", Vector2(200, 0), {"text": "hi"})
+	var s := g.add_node("action_set_var", Vector2(400, 0), {"name": "speed", "value": "120"})
+	var snd := g.add_node("action_play_sound", Vector2(600, 0), {"sound": "blip"})
+	g.connect_nodes(int(start.id), 0, int(p.id), 0)
+	g.connect_nodes(int(p.id), 0, int(s.id), 0)
+	g.connect_nodes(int(s.id), 0, int(snd.id), 0)
+
+	var tr := GraphTrace.new()
+	tr.build(g)
+	assert_eq(tr.steps.size(), 4)
+	assert_eq(tr.cursor, -1)
+	assert_true(tr.step())
+	assert_eq(int(tr.current_step().node_id), int(start.id))
+	assert_eq(tr.current_step().kind, "event")
+	tr.run_to_end()
+	assert_true(tr.is_finished())
+	assert_eq(String(tr.node_values[int(p.id)]), "hi")
+	assert_eq(int(tr.variables["speed"]), 120)
+	assert_eq(String(tr.node_values[int(snd.id)]), "sfx blip")
+
+
+func test_trace_branch_uses_variable_state() -> void:
+	var g := GraphModel.create("trace_branch")
+	var start := g.add_node("event_on_start", Vector2.ZERO)
+	var setv := g.add_node("action_set_var", Vector2(200, 0), {"name": "score", "value": "5"})
+	var br := g.add_node("branch_if", Vector2(400, 0), {"condition": "score > 3"})
+	var yes := g.add_node("action_print", Vector2(600, 0), {"text": "big"})
+	var no := g.add_node("action_print", Vector2(600, 120), {"text": "small"})
+	g.connect_nodes(int(start.id), 0, int(setv.id), 0)
+	g.connect_nodes(int(setv.id), 0, int(br.id), 0)
+	g.connect_nodes(int(br.id), 0, int(yes.id), 0)
+	g.connect_nodes(int(br.id), 1, int(no.id), 0)
+
+	var tr := GraphTrace.new()
+	tr.build(g)
+	tr.run_to_end()
+	var branch_step := {}
+	for s in tr.steps:
+		if String(s.kind) == "branch":
+			branch_step = s
+	assert_true(not branch_step.is_empty())
+	assert_true(String(branch_step.reason).contains("score > 3"), String(branch_step.reason))
+	assert_true(String(branch_step.reason).contains("true"), String(branch_step.reason))
+	assert_eq(String(tr.node_states[int(br.id)]), "branch_true")
+	assert_eq(String(tr.node_values[int(yes.id)]), "big")
+	assert_false(tr.node_values.has(int(no.id)), "untaken arm is not simulated")
+
+
+func test_trace_branch_else_and_math_condition() -> void:
+	var g := GraphModel.create("trace_math")
+	var start := g.add_node("event_on_start", Vector2.ZERO)
+	var m := g.add_node("math_op", Vector2(0, 200), {"a": "1", "b": "2", "op": "+"})
+	var br := g.add_node("branch_if", Vector2(200, 0), {"condition": "false"})
+	var yes := g.add_node("action_print", Vector2(400, 0), {"text": "yes"})
+	var no := g.add_node("action_print", Vector2(400, 120), {"text": "no"})
+	g.connect_nodes(int(start.id), 0, int(br.id), 0)
+	g.connect_nodes(int(m.id), 0, int(br.id), 1)
+	g.connect_nodes(int(br.id), 0, int(yes.id), 0)
+	g.connect_nodes(int(br.id), 1, int(no.id), 0)
+
+	var tr := GraphTrace.new()
+	tr.build(g)
+	tr.run_to_end()
+	var branch_step := {}
+	for s in tr.steps:
+		if String(s.kind) == "branch":
+			branch_step = s
+	assert_true(String(branch_step.reason).contains("(1 + 2)"), String(branch_step.reason))
+	assert_true(String(branch_step.reason).contains("true"), String(branch_step.reason))
+	assert_eq(String(tr.node_values[int(yes.id)]), "yes")
+
+	var g2 := GraphModel.create("trace_else")
+	var s2 := g2.add_node("event_on_start", Vector2.ZERO)
+	var b2 := g2.add_node("branch_if", Vector2(200, 0), {"condition": "1 > 2"})
+	var y2 := g2.add_node("action_print", Vector2(400, 0), {"text": "y"})
+	var n2 := g2.add_node("action_print", Vector2(400, 100), {"text": "n"})
+	g2.connect_nodes(int(s2.id), 0, int(b2.id), 0)
+	g2.connect_nodes(int(b2.id), 0, int(y2.id), 0)
+	g2.connect_nodes(int(b2.id), 1, int(n2.id), 0)
+	var tr2 := GraphTrace.new()
+	tr2.build(g2)
+	tr2.run_to_end()
+	assert_eq(String(tr2.node_states[int(b2.id)]), "branch_false")
+	assert_eq(String(tr2.node_values[int(n2.id)]), "n")
+	assert_false(tr2.node_values.has(int(y2.id)))
+
+
+func test_trace_multiple_events_in_order() -> void:
+	var g := GraphModel.create("trace_events")
+	var start := g.add_node("event_on_start", Vector2.ZERO)
+	var upd := g.add_node("event_on_update", Vector2(0, 100))
+	var inp := g.add_node("event_on_input", Vector2(0, 200), {"key": "a"})
+	var p1 := g.add_node("action_print", Vector2(200, 0), {"text": "a"})
+	var p2 := g.add_node("action_print", Vector2(200, 100), {"text": "b"})
+	var p3 := g.add_node("action_print", Vector2(200, 200), {"text": "c"})
+	g.connect_nodes(int(start.id), 0, int(p1.id), 0)
+	g.connect_nodes(int(upd.id), 0, int(p2.id), 0)
+	g.connect_nodes(int(inp.id), 0, int(p3.id), 0)
+	var tr := GraphTrace.new()
+	tr.build(g)
+	var event_ids := []
+	for s in tr.steps:
+		if String(s.kind) == "event":
+			event_ids.append(int(s.node_id))
+	assert_eq(event_ids, [int(start.id), int(upd.id), int(inp.id)])
+	tr.run_to_end()
+	assert_eq(String(tr.node_values[int(p3.id)]), "c")
+
+
+func test_trace_cycle_is_stopped() -> void:
+	var g := GraphModel.create("trace_cycle")
+	var ev := g.add_node("event_on_start", Vector2.ZERO)
+	var a := g.add_node("action_print", Vector2(200, 0), {"text": "a"})
+	var b := g.add_node("action_print", Vector2(400, 0), {"text": "b"})
+	g.connect_nodes(int(ev.id), 0, int(a.id), 0)
+	g.connect_nodes(int(a.id), 0, int(b.id), 0)
+	g.connect_nodes(int(b.id), 0, int(a.id), 0)
+	var tr := GraphTrace.new()
+	tr.build(g)
+	tr.run_to_end()
+	var saw_cycle := false
+	for s in tr.steps:
+		if String(s.kind) == "error" and String(s.detail).contains("Cycle"):
+			saw_cycle = true
+	assert_true(saw_cycle, "cycle step recorded")
+	assert_true(tr.steps.size() < 12, "cycle does not explode")
+
+
+func test_trace_reset() -> void:
+	var g := GraphModel.create("trace_reset")
+	var ev := g.add_node("event_on_start", Vector2.ZERO)
+	var p := g.add_node("action_print", Vector2(200, 0), {"text": "x"})
+	g.connect_nodes(int(ev.id), 0, int(p.id), 0)
+	var tr := GraphTrace.new()
+	tr.build(g)
+	tr.step()
+	tr.step()
+	assert_eq(tr.cursor, 1)
+	tr.reset()
+	assert_eq(tr.cursor, -1)
+	assert_eq(tr.node_values.size(), 0)
+	assert_eq(tr.variables.size(), 0)
+
+
+# --------------------------------------------------------------------------
+# Validation
+# --------------------------------------------------------------------------
+
+func _codes(issues: Array) -> Array:
+	var out := []
+	for i in issues:
+		out.append(String(i.code))
+	return out
+
+
+func test_validation_demo_graph_is_clean() -> void:
+	var g := GraphModel.from_dict("on_start", ProjectData.new_demo().graphs["on_start"])
+	var issues := GraphValidation.validate(g)
+	assert_eq(issues.size(), 0, str(issues))
+	assert_eq(GraphValidation.summarize(issues), "Graph OK")
+
+
+func test_validation_unreachable_and_empty_props() -> void:
+	var g := GraphModel.create("validation_bad")
+	g.add_node("event_on_start", Vector2.ZERO)
+	var dead := g.add_node("action_print", Vector2(200, 0), {"text": ""})
+	var issues := GraphValidation.validate(g)
+	var codes := _codes(issues)
+	assert_true(codes.has("unreachable"), str(codes))
+	assert_true(codes.has("empty_prop"), str(codes))
+	var mine: Array = GraphValidation.node_issues(issues, int(dead.id))
+	assert_true(mine.size() >= 2, str(mine))
+	assert_true(GraphValidation.node_marker(mine).begins_with("✕"), GraphValidation.node_marker(mine))
+
+
+func test_validation_cycle() -> void:
+	var g := GraphModel.create("validation_cycle")
+	var ev := g.add_node("event_on_start", Vector2.ZERO)
+	var a := g.add_node("action_print", Vector2(200, 0), {"text": "a"})
+	var b := g.add_node("action_print", Vector2(400, 0), {"text": "b"})
+	g.connect_nodes(int(ev.id), 0, int(a.id), 0)
+	g.connect_nodes(int(a.id), 0, int(b.id), 0)
+	g.connect_nodes(int(b.id), 0, int(a.id), 0)
+	var issues := GraphValidation.validate(g)
+	assert_true(_codes(issues).has("cycle"), str(_codes(issues)))
+	assert_true(GraphValidation.has_errors(issues))
+
+
+func test_validation_invalid_connection() -> void:
+	var g := GraphModel.create("validation_conn")
+	var ev := g.add_node("event_on_start", Vector2.ZERO)
+	var p := g.add_node("action_print", Vector2(200, 0))
+	var br := g.add_node("branch_if", Vector2(400, 0))
+	g.connect_nodes(int(ev.id), 0, int(p.id), 0)
+	g.connections.append({"from": int(p.id), "from_port": 7, "to": int(br.id), "to_port": 0})
+	g.connections.append({"from": int(ev.id), "from_port": 0, "to": int(p.id), "to_port": 0})
+	g.connections.append({"from": int(p.id), "from_port": 0, "to": int(br.id), "to_port": 1})
+	var codes := _codes(GraphValidation.validate(g))
+	assert_true(codes.has("invalid_connection"), str(codes))
+	assert_true(codes.has("duplicate"), str(codes))
+	assert_true(codes.has("type_mismatch"), str(codes))
+
+
+func test_validation_no_event_and_dead_event() -> void:
+	var g := GraphModel.create("validation_events")
+	g.add_node("action_print", Vector2.ZERO, {"text": "orphan"})
+	var codes := _codes(GraphValidation.validate(g))
+	assert_true(codes.has("no_event"), str(codes))
+	assert_true(codes.has("unreachable"), str(codes))
+
+	var g2 := GraphModel.create("validation_dead")
+	g2.add_node("event_on_start", Vector2.ZERO)
+	var codes2 := _codes(GraphValidation.validate(g2))
+	assert_true(codes2.has("dead_event"), str(codes2))
+
