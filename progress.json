@@ -1,7 +1,7 @@
 {
   "title": "EZCode",
   "subtitle": "On-console game studio \u00b7 Godot + Lua \u00b7 controller-first",
-  "updated": "2026-12-15 23:30",
+  "updated": "2026-12-16 00:05",
   "phase": "Wrap-up",
   "overall_pct": 92,
   "benchmarks": [
@@ -20,9 +20,9 @@
     {
       "id": "P1",
       "name": "Shell & layout",
-      "state": "won",
-      "round": 5,
-      "note": "Per user feedback: compact dashboard density restored; settings menu + input glyphs added."
+      "state": "revising",
+      "round": 6,
+      "note": "Device-aware glyphs: keyboard icons only with a keyboard, gamepad icons only with a pad, live hotplug."
     },
     {
       "id": "P2",
@@ -179,6 +179,10 @@
     {
       "time": "23:30",
       "text": "Settings menu added (UI scale, layout, input mode, remappable actions) with live controller/keyboard glyphs that follow the bindings. Scale reset to the compact dashboard density."
+    },
+    {
+      "time": "00:05",
+      "text": "User refinement: input glyphs now follow connected devices (pad/keyboard) instead of a mode switch."
     }
   ],
   "gallery": [
