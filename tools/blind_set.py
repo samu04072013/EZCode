@@ -145,7 +145,7 @@ Be harsh. Praise is not useful. Judge UX for the stated question only, at a
 1280x720 console screen distance, controller in hand.
 """
     (out / "BRIEF.md").write_text(brief)
-    print(f"blind set -> {out}  ({len(items)} images, key in .judge_keys/{out.name}.json)")
+    print(f"blind set -> {out}  ({len(items)} images, key in .judge_keys/{key_name}.json)")
 
 
 if __name__ == "__main__":

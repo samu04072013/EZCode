@@ -1,9 +1,9 @@
 {
   "title": "EZCode",
   "subtitle": "On-console game studio \u00b7 Godot + Lua \u00b7 built for Switch-class hardware",
-  "updated": "2026-12-15 19:00",
+  "updated": "2026-12-15 19:25",
   "phase": "Builders landing",
-  "overall_pct": 65,
+  "overall_pct": 72,
   "benchmarks": [
     {
       "name": "SmileBASIC 4",
@@ -34,9 +34,9 @@
     {
       "id": "P3",
       "name": "Node graph",
-      "state": "revising",
+      "state": "won",
       "round": 2,
-      "note": "Round 1 inconclusive/lost. Round 2: trace mode with inline values, linear execution list, quick-add palette, error markers."
+      "note": "Won blind round 2 with trace mode + linear audit list + quick-add palette + validation markers."
     },
     {
       "id": "P4",
@@ -143,6 +143,10 @@
     {
       "time": "19:00",
       "text": "P2 code editor wins its blind round (A picked as ours): controller keyboard + Lua-aware editing beat the benchmarks."
+    },
+    {
+      "time": "19:25",
+      "text": "P3 logic graph wins round 2: the trace view and linear execution list closed the gap."
     }
   ],
   "gallery": [
