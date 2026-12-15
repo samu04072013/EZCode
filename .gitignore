@@ -3,3 +3,5 @@
 .import/
 __pycache__/
 *.pyc
+.judge_keys/
+addons/ezlua/third_party/godot-cpp/
