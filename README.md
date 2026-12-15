@@ -48,6 +48,8 @@ and a Wide/Compact layout choice. Everything is controller-navigable.
 ## Architecture
 
 - `src/core/` - shared state (`App` autoload), project document, contracts for IO and Lua.
+- `src/menu/` - main menu, settings entry, LAN lobby for online play and co-op.
+- `src/online/` - online levels browser (local catalog, install/play/remove).
 - `src/ui/` - theme, editor shell, settings and input glyphs.
 - `src/code/` - Lua code editor, syntax highlighting, controller text input.
 - `src/graph/` - visual node/graph logic editor.

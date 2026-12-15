@@ -1,9 +1,9 @@
 {
   "title": "EZCode",
   "subtitle": "On-console game studio \u00b7 Godot + Lua \u00b7 controller-first",
-  "updated": "2026-12-16 00:40",
-  "phase": "Wrap-up",
-  "overall_pct": 90,
+  "updated": "2026-12-16 02:00",
+  "phase": "Feature complete",
+  "overall_pct": 96,
   "benchmarks": [
     {
       "name": "SmileBASIC 4",
@@ -69,16 +69,16 @@
     {
       "id": "P9",
       "name": "Main menu + LAN lobby",
-      "state": "building",
+      "state": "won",
       "round": 1,
-      "note": "Trailer-style menu: Create, Online Play, Online Co-op, Online Levels, Settings. ENet lobby with live roster."
+      "note": "Delivered: trailer-style main menu (Create, Online Play, Online Co-op, Online Levels, Settings) + real ENet LAN lobby with roster sync. Boot scene is the menu."
     },
     {
       "id": "P10",
       "name": "Online levels browser",
-      "state": "building",
+      "state": "won",
       "round": 1,
-      "note": "Local catalog browser with install/play/remove through the real project store."
+      "note": "Delivered: levels browser with 6 bundled projects, search/sort/filter, install/play/remove via the real project store."
     }
   ],
   "events": [
@@ -201,6 +201,10 @@
     {
       "time": "00:40",
       "text": "New feature request: main menu with the trailer feature set (online play, online co-op, online levels). Two builders fanned out."
+    },
+    {
+      "time": "02:00",
+      "text": "Main menu feature complete: menu + LAN lobby + online levels browser. The app now boots into the menu; Create opens the editor. 234 tests green."
     }
   ],
   "gallery": [
@@ -235,6 +239,18 @@
     {
       "img": "evidence/build/p6/preview_tv.png",
       "caption": "Preview + hot reload"
+    },
+    {
+      "img": "evidence/build/p9/main_menu.png",
+      "caption": "Main menu"
+    },
+    {
+      "img": "evidence/build/p9/lobby_host.png",
+      "caption": "Online lobby (host, 3 players)"
+    },
+    {
+      "img": "evidence/build/p10/browser_tv.png",
+      "caption": "Online levels browser"
     }
   ]
 }

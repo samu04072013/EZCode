@@ -24,6 +24,8 @@ Each piece is independently improvable and judged on its own.
 | P5 | Project save/load to project storage | `src/io/` |
 | P6 | Real-time preview + hot reload | `src/preview/` |
 | P7 | Lua runtime integration + performance | `src/lua/`, `addons/ezlua/` |
+| P9 | Main menu + LAN lobby (online play / co-op) | `src/menu/` |
+| P10 | Online levels browser | `src/online/` |
 
 ## The loop
 
