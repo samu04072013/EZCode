@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EZCode · progress</title>
+<style>
+  :root {
+    --bg:#0a0d16; --panel:#121826; --line:#26314b; --text:#e9edf8;
+    --dim:#8d97b0; --mint:#20e3b2; --cyan:#5ed4ff; --pink:#ff5d8f; --amber:#ffc857;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:radial-gradient(1200px 600px at 20% -10%, #16203a 0%, var(--bg) 55%);
+    color:var(--text); font:15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width:1120px; margin:0 auto; padding:40px 24px 80px; }
+  header { display:flex; align-items:flex-end; justify-content:space-between; gap:24px; flex-wrap:wrap; }
+  h1 { font-size:34px; margin:0; letter-spacing:-0.5px; }
+  h1 .dot { color:var(--mint); }
+  .sub { color:var(--dim); margin-top:4px; }
+  .phase { font:600 12px/1 ui-monospace, monospace; letter-spacing:1.5px; text-transform:uppercase;
+    color:var(--bg); background:var(--mint); padding:8px 12px; border-radius:999px; }
+  .updated { color:var(--dim); font:12px ui-monospace, monospace; }
+  .bar { height:10px; background:#0c1220; border:1px solid var(--line); border-radius:999px;
+    margin:26px 0 8px; overflow:hidden; }
+  .bar > i { display:block; height:100%; width:3%; border-radius:999px;
+    background:linear-gradient(90deg, var(--mint), var(--cyan)); }
+  .barlabel { display:flex; justify-content:space-between; color:var(--dim); font:12px ui-monospace, monospace; }
+  h2 { font-size:13px; letter-spacing:2px; text-transform:uppercase; color:var(--dim); margin:44px 0 14px; }
+  .pieces { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:12px; }
+  .piece { background:var(--panel); border:1px solid var(--line); border-left:3px solid var(--c);
+    border-radius:12px; padding:14px 16px; }
+  .prow { display:flex; align-items:center; gap:8px; }
+  .pid { font:700 12px ui-monospace, monospace; color:var(--c); }
+  .pstate { font:600 10px ui-monospace, monospace; text-transform:uppercase; letter-spacing:1px;
+    color:var(--c); background:color-mix(in srgb, var(--c) 14%, transparent); padding:3px 8px; border-radius:999px; }
+  .rnd { margin-left:auto; font:11px ui-monospace, monospace; color:var(--dim); }
+  .pname { font-weight:650; margin-top:8px; }
+  .pnote { color:var(--dim); font-size:13px; margin-top:3px; }
+  .benches { display:grid; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:12px; }
+  .bench { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px;
+    border-top:2px solid var(--c); }
+  .bname { font-weight:650; }
+  .bdetail { color:var(--dim); font-size:13px; margin-top:2px; }
+  .events { list-style:none; padding:0; margin:0; border-left:1px solid var(--line); }
+  .events li { position:relative; padding:0 0 14px 20px; color:var(--text); font-size:14px; }
+  .events li::before { content:""; position:absolute; left:-4px; top:9px; width:7px; height:7px;
+    border-radius:50%; background:var(--mint); }
+  .etime { font:11px ui-monospace, monospace; color:var(--dim); margin-right:10px; }
+  .gallery { display:grid; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:14px; }
+  .shot { margin:0; background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .shot img { width:100%; display:block; aspect-ratio:16/9; object-fit:cover; }
+  .shot figcaption { padding:10px 12px; color:var(--dim); font-size:12px; }
+  footer { margin-top:56px; color:#3f4860; font:11px ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>EZCode<span class="dot">.</span></h1>
+      <div class="sub">On-console game studio · Godot + Lua · built for Switch-class hardware</div>
+    </div>
+    <div style="display:flex;align-items:center;gap:14px">
+      <span class="updated">updated 2026-12-15 13:10</span>
+      <span class="phase">Foundation</span>
+    </div>
+  </header>
+
+  <div class="bar"><i></i></div>
+  <div class="barlabel"><span>overall progress</span><span>3%</span></div>
+
+  <h2>Pieces</h2>
+  <div class="pieces">
+    <div class="piece" style="--c:#ffc857">
+      <div class="prow"><span class="pid">P1</span>
+        <span class="pstate">building</span><span class="rnd">R1</span></div>
+      <div class="pname">Shell &amp; layout</div>
+      <div class="pnote">Foundation committed; builder wave 1 starting</div>
+    </div>
+    <div class="piece" style="--c:#5b657f">
+      <div class="prow"><span class="pid">P2</span>
+        <span class="pstate">queued</span></div>
+      <div class="pname">Lua code editor</div>
+      <div class="pnote">Awaiting builder</div>
+    </div>
+    <div class="piece" style="--c:#5b657f">
+      <div class="prow"><span class="pid">P3</span>
+        <span class="pstate">queued</span></div>
+      <div class="pname">Node graph</div>
+      <div class="pnote">Awaiting builder</div>
+    </div>
+    <div class="piece" style="--c:#5b657f">
+      <div class="prow"><span class="pid">P4</span>
+        <span class="pstate">queued</span></div>
+      <div class="pname">Sprite &amp; sound tools</div>
+      <div class="pnote">Awaiting builder</div>
+    </div>
+    <div class="piece" style="--c:#5b657f">
+      <div class="prow"><span class="pid">P5</span>
+        <span class="pstate">queued</span></div>
+      <div class="pname">Save / load SD</div>
+      <div class="pnote">Awaiting builder</div>
+    </div>
+    <div class="piece" style="--c:#5b657f">
+      <div class="prow"><span class="pid">P6</span>
+        <span class="pstate">queued</span></div>
+      <div class="pname">Preview &amp; hot reload</div>
+      <div class="pnote">Awaiting builder</div>
+    </div>
+    <div class="piece" style="--c:#5b657f">
+      <div class="prow"><span class="pid">P7</span>
+        <span class="pstate">queued</span></div>
+      <div class="pname">Lua runtime &amp; perf</div>
+      <div class="pnote">Awaiting builder</div>
+    </div></div>
+
+  <h2>Benchmarks</h2>
+  <div class="benches">
+    <div class="bench" style="--c:#5ed4ff">
+      <div class="bname">SmileBASIC 4</div>
+      <div class="bdetail">Reference screenshots / footage: gathering</div>
+    </div>
+    <div class="bench" style="--c:#5ed4ff">
+      <div class="bname">PICO-8</div>
+      <div class="bdetail">Reference screenshots / footage: gathering</div>
+    </div></div>
+
+  <h2>Timeline</h2>
+  <ul class="events"><li><span class="etime">13:03</span><span>Reference researcher fanned out for real SmileBASIC 4 / PICO-8 footage.</span></li><li><span class="etime">13:02</span><span>Foundation written: project skeleton, shared data model, theme, shell, test + capture harness.</span></li><li><span class="etime">13:00</span><span>Environment verified: Godot 4.7.2, Lua 5.4, GPU display, 16 cores.</span></li></ul>
+
+  
+
+  <footer>EZCode · Godot + Lua · page auto-refreshes every 8s · generated from progress.json</footer>
+</main>
+</body>
+</html>

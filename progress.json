@@ -1,0 +1,26 @@
+{
+  "title": "EZCode",
+  "subtitle": "On-console game studio · Godot + Lua · built for Switch-class hardware",
+  "updated": "2026-12-15 13:10",
+  "phase": "Foundation",
+  "overall_pct": 3,
+  "benchmarks": [
+    {"name": "SmileBASIC 4", "detail": "Reference screenshots / footage: gathering", "state": "research"},
+    {"name": "PICO-8", "detail": "Reference screenshots / footage: gathering", "state": "research"}
+  ],
+  "pieces": [
+    {"id": "P1", "name": "Shell & layout", "state": "building", "round": 1, "note": "Foundation committed; builder wave 1 starting"},
+    {"id": "P2", "name": "Lua code editor", "state": "queued", "round": 0, "note": "Awaiting builder"},
+    {"id": "P3", "name": "Node graph", "state": "queued", "round": 0, "note": "Awaiting builder"},
+    {"id": "P4", "name": "Sprite & sound tools", "state": "queued", "round": 0, "note": "Awaiting builder"},
+    {"id": "P5", "name": "Save / load SD", "state": "queued", "round": 0, "note": "Awaiting builder"},
+    {"id": "P6", "name": "Preview & hot reload", "state": "queued", "round": 0, "note": "Awaiting builder"},
+    {"id": "P7", "name": "Lua runtime & perf", "state": "queued", "round": 0, "note": "Awaiting builder"}
+  ],
+  "events": [
+    {"time": "13:00", "text": "Environment verified: Godot 4.7.2, Lua 5.4, GPU display, 16 cores."},
+    {"time": "13:02", "text": "Foundation written: project skeleton, shared data model, theme, shell, test + capture harness."},
+    {"time": "13:03", "text": "Reference researcher fanned out for real SmileBASIC 4 / PICO-8 footage."}
+  ],
+  "gallery": []
+}

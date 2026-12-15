@@ -1,0 +1,315 @@
+class_name ThemeFactory
+extends RefCounted
+## Central visual identity for EZCode. Built in code so every tool
+## shares one theme; pieces extend it with type variations.
+
+const BG := Color("#0a0d16")
+const BG_DEEP := Color("#06080f")
+const PANEL := Color("#121826")
+const PANEL_2 := Color("#182134")
+const PANEL_3 := Color("#1f2a42")
+const LINE := Color("#26314b")
+const LINE_SOFT := Color("#1b2437")
+const TEXT := Color("#e9edf8")
+const TEXT_DIM := Color("#8d97b0")
+const TEXT_FAINT := Color("#5b657f")
+const MINT := Color("#20e3b2")
+const CYAN := Color("#5ed4ff")
+const PINK := Color("#ff5d8f")
+const AMBER := Color("#ffc857")
+const RED := Color("#ff5c5c")
+const VIOLET := Color("#a78bfa")
+const INK := Color("#061018")
+
+const MONO_PATH := "res://assets/fonts/LiberationMono-Regular.ttf"
+
+
+static func mono_font() -> Font:
+	if ResourceLoader.exists(MONO_PATH):
+		var f: Resource = load(MONO_PATH)
+		if f is Font:
+			return f
+	return null
+
+
+static func build() -> Theme:
+	var t := Theme.new()
+	t.default_font_size = 17
+	_style_labels(t)
+	_style_buttons(t)
+	_style_panels(t)
+	_style_inputs(t)
+	_style_misc(t)
+	return t
+
+
+# --------------------------------------------------------------------------
+# Helpers
+# --------------------------------------------------------------------------
+
+static func _box(bg: Color, radius := 10, border := Color.TRANSPARENT, border_w := 0,
+		pad_h := 12, pad_v := 8) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.set_corner_radius_all(radius)
+	s.set_border_width_all(border_w)
+	s.border_color = border
+	s.content_margin_left = pad_h
+	s.content_margin_right = pad_h
+	s.content_margin_top = pad_v
+	s.content_margin_bottom = pad_v
+	s.anti_aliasing = true
+	return s
+
+
+static func _focus_box(color: Color) -> StyleBoxFlat:
+	var s := _box(Color(0, 0, 0, 0), 10, color, 2, 0, 0)
+	s.expand_margin_left = 1
+	s.expand_margin_right = 1
+	s.expand_margin_top = 1
+	s.expand_margin_bottom = 1
+	return s
+
+
+# --------------------------------------------------------------------------
+# Labels
+# --------------------------------------------------------------------------
+
+static func _style_labels(t: Theme) -> void:
+	t.set_color("font_color", "Label", TEXT)
+	t.set_color("font_shadow_color", "Label", Color(0, 0, 0, 0))
+
+	var mono := mono_font()
+
+	t.set_type_variation("Brand", "Label")
+	t.set_font_size("font_size", "Brand", 22)
+
+	t.set_type_variation("Title", "Label")
+	t.set_font_size("font_size", "Title", 20)
+
+	t.set_type_variation("H1", "Label")
+	t.set_font_size("font_size", "H1", 30)
+
+	t.set_type_variation("H2", "Label")
+	t.set_font_size("font_size", "H2", 22)
+
+	t.set_type_variation("Dim", "Label")
+	t.set_font_size("font_size", "Dim", 15)
+	t.set_color("font_color", "Dim", TEXT_DIM)
+
+	t.set_type_variation("Faint", "Label")
+	t.set_font_size("font_size", "Faint", 13)
+	t.set_color("font_color", "Faint", TEXT_FAINT)
+
+	t.set_type_variation("Badge", "Label")
+	t.set_font_size("font_size", "Badge", 12)
+	t.set_color("font_color", "Badge", TEXT_DIM)
+
+	t.set_type_variation("Accent", "Label")
+	t.set_color("font_color", "Accent", MINT)
+
+	t.set_type_variation("Mono", "Label")
+	if mono != null:
+		t.set_font("font", "Mono", mono)
+	t.set_font_size("font_size", "Mono", 16)
+
+	t.set_type_variation("MonoSmall", "Label")
+	if mono != null:
+		t.set_font("font", "MonoSmall", mono)
+	t.set_font_size("font_size", "MonoSmall", 13)
+	t.set_color("font_color", "MonoSmall", TEXT_DIM)
+
+
+# --------------------------------------------------------------------------
+# Buttons
+# --------------------------------------------------------------------------
+
+static func _style_buttons(t: Theme) -> void:
+	t.set_font_size("font_size", "Button", 17)
+	t.set_color("font_color", "Button", TEXT)
+	t.set_color("font_hover_color", "Button", Color.WHITE)
+	t.set_color("font_pressed_color", "Button", MINT)
+	t.set_color("font_focus_color", "Button", TEXT)
+	t.set_color("font_disabled_color", "Button", TEXT_FAINT)
+	t.set_stylebox("normal", "Button", _box(PANEL_2, 10, LINE, 1, 14, 9))
+	t.set_stylebox("hover", "Button", _box(PANEL_3, 10, Color("#33415f"), 1, 14, 9))
+	t.set_stylebox("pressed", "Button", _box(PANEL_3, 10, MINT, 1, 14, 9))
+	t.set_stylebox("focus", "Button", _focus_box(CYAN))
+	t.set_stylebox("disabled", "Button", _box(PANEL, 10, LINE_SOFT, 1, 14, 9))
+
+	# Primary call to action -------------------------------------------------
+	t.set_type_variation("PrimaryButton", "Button")
+	t.set_stylebox("normal", "PrimaryButton", _box(MINT, 10, MINT, 1, 18, 9))
+	t.set_stylebox("hover", "PrimaryButton", _box(MINT.lightened(0.14), 10, MINT.lightened(0.14), 1, 18, 9))
+	t.set_stylebox("pressed", "PrimaryButton", _box(MINT.darkened(0.18), 10, MINT.darkened(0.18), 1, 18, 9))
+	t.set_stylebox("focus", "PrimaryButton", _focus_box(CYAN))
+	t.set_color("font_color", "PrimaryButton", INK)
+	t.set_color("font_hover_color", "PrimaryButton", INK)
+	t.set_color("font_pressed_color", "PrimaryButton", INK)
+	t.set_color("font_focus_color", "PrimaryButton", INK)
+
+	# Left rail ----------------------------------------------------------------
+	t.set_type_variation("RailButton", "Button")
+	t.set_stylebox("normal", "RailButton", _box(Color(0, 0, 0, 0), 10, Color(0, 0, 0, 0), 0, 10, 8))
+	t.set_stylebox("hover", "RailButton", _box(PANEL_2, 10, LINE_SOFT, 1, 10, 8))
+	t.set_stylebox("pressed", "RailButton", _box(PANEL_3, 10, MINT, 1, 10, 8))
+	t.set_stylebox("focus", "RailButton", _focus_box(CYAN))
+	t.set_color("font_color", "RailButton", TEXT_DIM)
+	t.set_color("font_hover_color", "RailButton", TEXT)
+	t.set_color("font_pressed_color", "RailButton", TEXT)
+	t.set_font_size("font_size", "RailButton", 17)
+
+	# Segmented mode switch ------------------------------------------------------
+	t.set_type_variation("ModeButton", "Button")
+	t.set_stylebox("normal", "ModeButton", _box(Color(0, 0, 0, 0), 7, Color(0, 0, 0, 0), 0, 13, 5))
+	t.set_stylebox("hover", "ModeButton", _box(PANEL_2, 7, Color(0, 0, 0, 0), 0, 13, 5))
+	t.set_stylebox("pressed", "ModeButton", _box(PANEL_3, 7, LINE, 1, 13, 5))
+	t.set_stylebox("focus", "ModeButton", _focus_box(CYAN))
+	t.set_color("font_color", "ModeButton", TEXT_DIM)
+	t.set_color("font_hover_color", "ModeButton", TEXT)
+	t.set_color("font_pressed_color", "ModeButton", MINT)
+	t.set_font_size("font_size", "ModeButton", 14)
+
+	# Handheld bottom tabs ---------------------------------------------------------
+	t.set_type_variation("TabButton", "Button")
+	t.set_stylebox("normal", "TabButton", _box(Color(0, 0, 0, 0), 8, Color(0, 0, 0, 0), 0, 8, 12))
+	t.set_stylebox("hover", "TabButton", _box(PANEL_2, 8, Color(0, 0, 0, 0), 0, 8, 12))
+	t.set_stylebox("pressed", "TabButton", _box(PANEL_3, 8, MINT, 1, 8, 12))
+	t.set_stylebox("focus", "TabButton", _focus_box(CYAN))
+	t.set_color("font_color", "TabButton", TEXT_DIM)
+	t.set_color("font_pressed_color", "TabButton", MINT)
+	t.set_font_size("font_size", "TabButton", 14)
+
+	# Tiny icon/text button -----------------------------------------------------------
+	t.set_type_variation("GhostButton", "Button")
+	t.set_stylebox("normal", "GhostButton", _box(Color(0, 0, 0, 0), 8, Color(0, 0, 0, 0), 0, 10, 6))
+	t.set_stylebox("hover", "GhostButton", _box(PANEL_2, 8, LINE_SOFT, 1, 10, 6))
+	t.set_stylebox("pressed", "GhostButton", _box(PANEL_3, 8, MINT, 1, 10, 6))
+	t.set_stylebox("focus", "GhostButton", _focus_box(CYAN))
+	t.set_color("font_color", "GhostButton", TEXT_DIM)
+	t.set_color("font_pressed_color", "GhostButton", MINT)
+	t.set_font_size("font_size", "GhostButton", 14)
+
+
+# --------------------------------------------------------------------------
+# Panels
+# --------------------------------------------------------------------------
+
+static func _style_panels(t: Theme) -> void:
+	t.set_stylebox("panel", "PanelContainer", _box(PANEL, 14, LINE, 1, 16, 14))
+
+	t.set_type_variation("Toolbar", "PanelContainer")
+	var toolbar := _box(BG, 0, LINE, 1, 18, 10)
+	toolbar.border_width_top = 0
+	toolbar.border_width_left = 0
+	toolbar.border_width_right = 0
+	t.set_stylebox("panel", "Toolbar", toolbar)
+
+	t.set_type_variation("RailPanel", "PanelContainer")
+	var rail := _box(BG_DEEP, 0, LINE_SOFT, 1, 14, 14)
+	rail.border_width_top = 0
+	rail.border_width_bottom = 0
+	rail.border_width_left = 0
+	t.set_stylebox("panel", "RailPanel", rail)
+
+	t.set_type_variation("BottomTabs", "PanelContainer")
+	var tabs := _box(BG, 0, LINE, 1, 10, 6)
+	tabs.border_width_top = 0
+	tabs.border_width_left = 0
+	tabs.border_width_right = 0
+	t.set_stylebox("panel", "BottomTabs", tabs)
+
+	t.set_type_variation("StatusBar", "PanelContainer")
+	var status := _box(BG_DEEP, 0, LINE_SOFT, 1, 16, 6)
+	status.border_width_bottom = 0
+	status.border_width_left = 0
+	status.border_width_right = 0
+	t.set_stylebox("panel", "StatusBar", status)
+
+	t.set_type_variation("Card", "PanelContainer")
+	t.set_stylebox("panel", "Card", _box(PANEL, 16, LINE, 1, 24, 22))
+
+	t.set_type_variation("Raised", "PanelContainer")
+	t.set_stylebox("panel", "Raised", _box(PANEL_2, 12, LINE, 1, 16, 14))
+
+	t.set_type_variation("Toast", "PanelContainer")
+	t.set_stylebox("panel", "Toast", _box(PANEL_3, 12, LINE, 1, 18, 10))
+
+	t.set_type_variation("Segmented", "PanelContainer")
+	t.set_stylebox("panel", "Segmented", _box(BG_DEEP, 10, LINE, 1, 4, 4))
+
+	t.set_type_variation("Logo", "PanelContainer")
+	t.set_stylebox("panel", "Logo", _box(MINT, 9, Color(0, 0, 0, 0), 0, 0, 0))
+
+	t.set_type_variation("Chip", "PanelContainer")
+	t.set_stylebox("panel", "Chip", _box(PANEL_2, 8, LINE, 1, 10, 3))
+
+
+# --------------------------------------------------------------------------
+# Inputs
+# --------------------------------------------------------------------------
+
+static func _style_inputs(t: Theme) -> void:
+	var mono := mono_font()
+
+	t.set_stylebox("normal", "LineEdit", _box(BG_DEEP, 8, LINE, 1, 12, 8))
+	t.set_stylebox("focus", "LineEdit", _box(Color(0, 0, 0, 0), 8, MINT, 1, 12, 8))
+	t.set_stylebox("read_only", "LineEdit", _box(PANEL, 8, LINE_SOFT, 1, 12, 8))
+	t.set_color("font_color", "LineEdit", TEXT)
+	t.set_color("font_placeholder_color", "LineEdit", TEXT_FAINT)
+	t.set_color("caret_color", "LineEdit", MINT)
+	t.set_color("selection_color", "LineEdit", Color(MINT, 0.25))
+	t.set_font_size("font_size", "LineEdit", 16)
+
+	t.set_stylebox("normal", "CodeEdit", _box(BG_DEEP, 10, LINE, 1, 12, 10))
+	t.set_stylebox("focus", "CodeEdit", _box(BG_DEEP, 10, MINT, 1, 12, 10))
+	t.set_stylebox("read_only", "CodeEdit", _box(PANEL, 10, LINE_SOFT, 1, 12, 10))
+	if mono != null:
+		t.set_font("font", "CodeEdit", mono)
+	t.set_font_size("font_size", "CodeEdit", 17)
+	t.set_color("font_color", "CodeEdit", TEXT)
+	t.set_color("caret_color", "CodeEdit", MINT)
+	t.set_color("line_number_color", "CodeEdit", TEXT_FAINT)
+	t.set_color("selection_color", "CodeEdit", Color(MINT, 0.22))
+	t.set_color("current_line_color", "CodeEdit", Color(1, 1, 1, 0.035))
+	t.set_color("word_highlighted_color", "CodeEdit", Color(CYAN, 0.12))
+	t.set_constant("line_spacing", "CodeEdit", 3)
+
+	t.set_stylebox("panel", "PopupMenu", _box(PANEL_2, 10, LINE, 1, 8, 8))
+	t.set_color("font_color", "PopupMenu", TEXT)
+	t.set_color("font_hover_color", "PopupMenu", INK)
+	t.set_stylebox("hover", "PopupMenu", _box(MINT, 6, Color(0, 0, 0, 0), 0, 8, 4))
+	t.set_font_size("font_size", "PopupMenu", 15)
+
+
+# --------------------------------------------------------------------------
+# Misc
+# --------------------------------------------------------------------------
+
+static func _style_misc(t: Theme) -> void:
+	var sep := StyleBoxLine.new()
+	sep.color = LINE
+	sep.thickness = 1
+	t.set_stylebox("separator", "HSeparator", sep)
+	var vsep := StyleBoxLine.new()
+	vsep.color = LINE
+	vsep.thickness = 1
+	vsep.vertical = true
+	t.set_stylebox("separator", "VSeparator", vsep)
+
+	t.set_stylebox("scroll", "VScrollBar", _box(Color(0, 0, 0, 0), 4, Color(0, 0, 0, 0), 0, 0, 0))
+	t.set_stylebox("grabber", "VScrollBar", _box(PANEL_3, 4, Color(0, 0, 0, 0), 0, 0, 0))
+	t.set_stylebox("grabber_highlight", "VScrollBar", _box(Color("#33415f"), 4, Color(0, 0, 0, 0), 0, 0, 0))
+	t.set_stylebox("grabber_pressed", "VScrollBar", _box(MINT, 4, Color(0, 0, 0, 0), 0, 0, 0))
+
+	t.set_stylebox("panel", "TooltipPanel", _box(PANEL_3, 8, LINE, 1, 10, 6))
+	t.set_color("font_color", "TooltipLabel", TEXT)
+	t.set_font_size("font_size", "TooltipLabel", 14)
+
+	t.set_stylebox("background", "ProgressBar", _box(PANEL_2, 6, Color(0, 0, 0, 0), 0, 0, 0))
+	t.set_stylebox("fill", "ProgressBar", _box(MINT, 6, Color(0, 0, 0, 0), 0, 0, 0))
+	t.set_color("font_color", "ProgressBar", INK)
+	t.set_font_size("font_size", "ProgressBar", 12)
+
+	t.set_color("default_color", "RichTextLabel", TEXT)
+	t.set_stylebox("normal", "RichTextLabel", _box(Color(0, 0, 0, 0), 0, Color(0, 0, 0, 0), 0, 0, 0))
