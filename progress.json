@@ -1,7 +1,7 @@
 {
   "title": "EZCode",
   "subtitle": "On-console game studio \u00b7 Godot + Lua \u00b7 built for Switch-class hardware",
-  "updated": "2026-12-15 22:10",
+  "updated": "2026-12-15 22:30",
   "phase": "Wrap-up",
   "overall_pct": 88,
   "benchmarks": [
@@ -20,9 +20,9 @@
     {
       "id": "P1",
       "name": "Shell & layout",
-      "state": "blocked",
-      "round": 4,
-      "note": "4 blind rounds; the critic still prefers the benchmark. Type scale, focus model and workspace were rebuilt each round. Documented honestly."
+      "state": "revising",
+      "round": 5,
+      "note": "User feedback: scale too big. Reverting to compact dashboard density (body ~15px) while keeping structure."
     },
     {
       "id": "P2",
@@ -167,6 +167,10 @@
     {
       "time": "22:10",
       "text": "P1 stopped after 4 blind rounds without a win - the critic consistently prefers the benchmarks' chunky console UI. All other six pieces won blind."
+    },
+    {
+      "time": "22:30",
+      "text": "User feedback: UI scale too large. P1 re-scaling to the compact density of the progress dashboard."
     }
   ],
   "gallery": [
