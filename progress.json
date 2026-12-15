@@ -1,9 +1,9 @@
 {
   "title": "EZCode",
   "subtitle": "On-console game studio \u00b7 Godot + Lua \u00b7 built for Switch-class hardware",
-  "updated": "2026-12-15 20:00",
+  "updated": "2026-12-15 20:15",
   "phase": "Builders landing",
-  "overall_pct": 74,
+  "overall_pct": 80,
   "benchmarks": [
     {
       "name": "SmileBASIC 4",
@@ -55,9 +55,9 @@
     {
       "id": "P6",
       "name": "Preview & hot reload",
-      "state": "revising",
+      "state": "won",
       "round": 2,
-      "note": "Round 1 lost: preview read as a settings dashboard. Round 2: dominant running game, run cluster, severity log, contrast."
+      "note": "Won blind round 2: full-viewport running game, state strip, run cluster, severity log with source pane."
     },
     {
       "id": "P7",
@@ -151,6 +151,10 @@
     {
       "time": "20:00",
       "text": "P1 shell lost round 1 (critic picked SPLORE). Round 2: tool model, selection state, contextual controller hints."
+    },
+    {
+      "time": "20:15",
+      "text": "P6 preview wins round 2 - the loop shell with game, log and source now beats the benchmarks blind."
     }
   ],
   "gallery": [
