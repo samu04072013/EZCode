@@ -1,7 +1,12 @@
 # EZCode
 
+![EZCode gameplay](docs/gameplay.gif)
+
 An on-console game creation studio: controller-first, keyboard and mouse
 friendly. Godot 4.7 front end, Lua 5.4 scripting.
+
+> **Beta:** not playable in the browser yet - clone the repo and run it locally
+> (see below). The QR code in the trailer points to this repository.
 
 Think SmileBASIC 4's immediacy and PICO-8's tight Lua workflow, with a
 modern 10-foot editor, a visual logic graph, pixel-art and chiptune tools,
