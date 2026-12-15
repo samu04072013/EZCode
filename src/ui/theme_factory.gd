@@ -11,8 +11,8 @@ const PANEL_3 := Color("#1f2a42")
 const LINE := Color("#26314b")
 const LINE_SOFT := Color("#1b2437")
 const TEXT := Color("#e9edf8")
-const TEXT_DIM := Color("#9aa4bd")
-const TEXT_FAINT := Color("#7883a0")
+const TEXT_DIM := Color("#aab4cc")
+const TEXT_FAINT := Color("#8b96b3")
 const MINT := Color("#20e3b2")
 const CYAN := Color("#5ed4ff")
 const PINK := Color("#ff5d8f")
@@ -34,7 +34,8 @@ static func mono_font() -> Font:
 
 static func build() -> Theme:
 	var t := Theme.new()
-	t.default_font_size = 17
+	# Couch-first base size: ~2.6% of 720p height survives TV distance.
+	t.default_font_size = 19
 	_style_labels(t)
 	_style_buttons(t)
 	_style_panels(t)
@@ -62,17 +63,17 @@ static func _box(bg: Color, radius := 10, border := Color.TRANSPARENT, border_w 
 	return s
 
 
-## Focus ring shared by every focusable widget: a thick accent outline that
-## expands past the control plus a soft glow so the focused element is obvious
-## from across the room on a TV.
+## Focus ring shared by every focusable widget: a thick, high-contrast white
+## outline that expands past the control plus a soft accent glow, so the
+## focused element is obvious from across the room on a TV.
 static func _focus_box(color: Color) -> StyleBoxFlat:
-	var s := _box(Color(0, 0, 0, 0), 10, color, 3, 0, 0)
+	var s := _box(Color(0, 0, 0, 0), 10, Color.WHITE, 4, 0, 0)
 	s.expand_margin_left = 2
 	s.expand_margin_right = 2
 	s.expand_margin_top = 2
 	s.expand_margin_bottom = 2
-	s.shadow_color = Color(color, 0.30)
-	s.shadow_size = 7
+	s.shadow_color = Color(color, 0.35)
+	s.shadow_size = 8
 	return s
 
 
@@ -87,53 +88,54 @@ static func _style_labels(t: Theme) -> void:
 	var mono := mono_font()
 
 	t.set_type_variation("Brand", "Label")
-	t.set_font_size("font_size", "Brand", 22)
+	t.set_font_size("font_size", "Brand", 28)
 
 	t.set_type_variation("Title", "Label")
-	t.set_font_size("font_size", "Title", 20)
+	t.set_font_size("font_size", "Title", 24)
 
 	t.set_type_variation("H1", "Label")
-	t.set_font_size("font_size", "H1", 30)
+	t.set_font_size("font_size", "H1", 34)
 
 	t.set_type_variation("H2", "Label")
-	t.set_font_size("font_size", "H2", 22)
+	t.set_font_size("font_size", "H2", 26)
 
 	t.set_type_variation("Dim", "Label")
-	t.set_font_size("font_size", "Dim", 15)
+	t.set_font_size("font_size", "Dim", 17)
 	t.set_color("font_color", "Dim", TEXT_DIM)
 
 	t.set_type_variation("Faint", "Label")
-	t.set_font_size("font_size", "Faint", 13)
+	t.set_font_size("font_size", "Faint", 16)
 	t.set_color("font_color", "Faint", TEXT_FAINT)
 
 	t.set_type_variation("Badge", "Label")
-	t.set_font_size("font_size", "Badge", 12)
+	t.set_font_size("font_size", "Badge", 14)
 	t.set_color("font_color", "Badge", TEXT_DIM)
 
 	t.set_type_variation("Accent", "Label")
+	t.set_font_size("font_size", "Accent", 19)
 	t.set_color("font_color", "Accent", MINT)
 
 	t.set_type_variation("Mono", "Label")
 	if mono != null:
 		t.set_font("font", "Mono", mono)
-	t.set_font_size("font_size", "Mono", 16)
+	t.set_font_size("font_size", "Mono", 18)
 
 	t.set_type_variation("MonoSmall", "Label")
 	if mono != null:
 		t.set_font("font", "MonoSmall", mono)
-	t.set_font_size("font_size", "MonoSmall", 13)
+	t.set_font_size("font_size", "MonoSmall", 15)
 	t.set_color("font_color", "MonoSmall", TEXT_DIM)
 
 	# All-caps group heading used by rails, palettes and tool sidebars.
 	t.set_type_variation("SectionLabel", "Label")
-	t.set_font_size("font_size", "SectionLabel", 11)
+	t.set_font_size("font_size", "SectionLabel", 14)
 	t.set_color("font_color", "SectionLabel", TEXT_FAINT)
 
 	# Text drawn on a keycap chip (A / B / F10 / L/R ...).
 	t.set_type_variation("KeycapLabel", "Label")
 	if mono != null:
 		t.set_font("font", "KeycapLabel", mono)
-	t.set_font_size("font_size", "KeycapLabel", 11)
+	t.set_font_size("font_size", "KeycapLabel", 13)
 	t.set_color("font_color", "KeycapLabel", TEXT_DIM)
 
 
@@ -142,7 +144,7 @@ static func _style_labels(t: Theme) -> void:
 # --------------------------------------------------------------------------
 
 static func _style_buttons(t: Theme) -> void:
-	t.set_font_size("font_size", "Button", 17)
+	t.set_font_size("font_size", "Button", 19)
 	t.set_color("font_color", "Button", TEXT)
 	t.set_color("font_hover_color", "Button", Color.WHITE)
 	t.set_color("font_pressed_color", "Button", MINT)
@@ -174,7 +176,7 @@ static func _style_buttons(t: Theme) -> void:
 	t.set_color("font_color", "RailButton", TEXT_DIM)
 	t.set_color("font_hover_color", "RailButton", TEXT)
 	t.set_color("font_pressed_color", "RailButton", TEXT)
-	t.set_font_size("font_size", "RailButton", 17)
+	t.set_font_size("font_size", "RailButton", 20)
 
 	# Segmented mode switch ------------------------------------------------------
 	t.set_type_variation("ModeButton", "Button")
@@ -185,7 +187,7 @@ static func _style_buttons(t: Theme) -> void:
 	t.set_color("font_color", "ModeButton", TEXT_DIM)
 	t.set_color("font_hover_color", "ModeButton", TEXT)
 	t.set_color("font_pressed_color", "ModeButton", MINT)
-	t.set_font_size("font_size", "ModeButton", 14)
+	t.set_font_size("font_size", "ModeButton", 16)
 
 	# Handheld bottom tabs ---------------------------------------------------------
 	t.set_type_variation("TabButton", "Button")
@@ -195,7 +197,7 @@ static func _style_buttons(t: Theme) -> void:
 	t.set_stylebox("focus", "TabButton", _focus_box(CYAN))
 	t.set_color("font_color", "TabButton", TEXT_DIM)
 	t.set_color("font_pressed_color", "TabButton", TEXT)
-	t.set_font_size("font_size", "TabButton", 15)
+	t.set_font_size("font_size", "TabButton", 19)
 
 	# Tiny icon/text button -----------------------------------------------------------
 	t.set_type_variation("GhostButton", "Button")
@@ -205,27 +207,27 @@ static func _style_buttons(t: Theme) -> void:
 	t.set_stylebox("focus", "GhostButton", _focus_box(CYAN))
 	t.set_color("font_color", "GhostButton", TEXT_DIM)
 	t.set_color("font_pressed_color", "GhostButton", MINT)
-	t.set_font_size("font_size", "GhostButton", 14)
+	t.set_font_size("font_size", "GhostButton", 16)
 
 	# Command palette rows -------------------------------------------------------
 	t.set_type_variation("PaletteRow", "Button")
 	t.set_stylebox("normal", "PaletteRow", _box(Color(0, 0, 0, 0), 10, Color(0, 0, 0, 0), 0, 12, 8))
 	t.set_stylebox("hover", "PaletteRow", _box(PANEL_2, 10, LINE_SOFT, 1, 12, 8))
 	t.set_stylebox("pressed", "PaletteRow", _box(PANEL_3, 10, MINT, 1, 12, 8))
-	t.set_stylebox("focus", "PaletteRow", _box(PANEL_3, 10, MINT, 2, 12, 8))
+	t.set_stylebox("focus", "PaletteRow", _box(PANEL_3, 10, Color.WHITE, 3, 12, 8))
 	t.set_color("font_color", "PaletteRow", TEXT)
 	t.set_color("font_hover_color", "PaletteRow", TEXT)
 	t.set_color("font_focus_color", "PaletteRow", TEXT)
-	t.set_font_size("font_size", "PaletteRow", 16)
+	t.set_font_size("font_size", "PaletteRow", 18)
 
 	# Workspace list rows (tool scaffold) ----------------------------------------
 	t.set_type_variation("ListItem", "Button")
 	t.set_stylebox("normal", "ListItem", _box(Color(0, 0, 0, 0), 8, Color(0, 0, 0, 0), 0, 10, 6))
 	t.set_stylebox("hover", "ListItem", _box(PANEL_2, 8, LINE_SOFT, 1, 10, 6))
 	t.set_stylebox("pressed", "ListItem", _box(PANEL_2, 8, MINT, 1, 10, 6))
-	t.set_stylebox("focus", "ListItem", _box(Color(MINT, 0.08), 8, MINT, 2, 10, 6))
+	t.set_stylebox("focus", "ListItem", _box(Color(MINT, 0.10), 8, Color.WHITE, 3, 10, 6))
 	t.set_color("font_color", "ListItem", TEXT)
-	t.set_font_size("font_size", "ListItem", 16)
+	t.set_font_size("font_size", "ListItem", 18)
 
 
 # --------------------------------------------------------------------------
@@ -248,6 +250,14 @@ static func _style_panels(t: Theme) -> void:
 	rail.border_width_bottom = 0
 	rail.border_width_left = 0
 	t.set_stylebox("panel", "RailPanel", rail)
+
+	# Right-hand utility column (project overview, quick actions, help).
+	t.set_type_variation("ContextPanel", "PanelContainer")
+	var context := _box(BG_DEEP, 0, LINE_SOFT, 1, 16, 14)
+	context.border_width_top = 0
+	context.border_width_bottom = 0
+	context.border_width_right = 0
+	t.set_stylebox("panel", "ContextPanel", context)
 
 	t.set_type_variation("BottomTabs", "PanelContainer")
 	var tabs := _box(BG, 0, LINE, 1, 10, 6)
@@ -289,7 +299,7 @@ static func _style_panels(t: Theme) -> void:
 
 	# Small keyboard/controller keycap, e.g. "A", "F10", "L/R".
 	t.set_type_variation("Keycap", "PanelContainer")
-	t.set_stylebox("panel", "Keycap", _box(PANEL_3, 6, LINE, 1, 7, 1))
+	t.set_stylebox("panel", "Keycap", _box(PANEL_3, 6, LINE, 1, 8, 2))
 
 	# Command palette surface ---------------------------------------------------
 	t.set_type_variation("PalettePanel", "PanelContainer")
@@ -307,33 +317,33 @@ static func _style_inputs(t: Theme) -> void:
 	var mono := mono_font()
 
 	t.set_stylebox("normal", "LineEdit", _box(BG_DEEP, 8, LINE, 1, 12, 8))
-	t.set_stylebox("focus", "LineEdit", _box(Color(0, 0, 0, 0), 8, MINT, 1, 12, 8))
+	t.set_stylebox("focus", "LineEdit", _box(Color(0, 0, 0, 0), 8, Color.WHITE, 2, 12, 8))
 	t.set_stylebox("read_only", "LineEdit", _box(PANEL, 8, LINE_SOFT, 1, 12, 8))
 	t.set_color("font_color", "LineEdit", TEXT)
 	t.set_color("font_placeholder_color", "LineEdit", TEXT_FAINT)
 	t.set_color("caret_color", "LineEdit", MINT)
 	t.set_color("selection_color", "LineEdit", Color(MINT, 0.25))
-	t.set_font_size("font_size", "LineEdit", 16)
+	t.set_font_size("font_size", "LineEdit", 18)
 
 	t.set_stylebox("normal", "CodeEdit", _box(BG_DEEP, 10, LINE, 1, 12, 10))
-	t.set_stylebox("focus", "CodeEdit", _box(BG_DEEP, 10, MINT, 1, 12, 10))
+	t.set_stylebox("focus", "CodeEdit", _box(BG_DEEP, 10, CYAN, 2, 12, 10))
 	t.set_stylebox("read_only", "CodeEdit", _box(PANEL, 10, LINE_SOFT, 1, 12, 10))
 	if mono != null:
 		t.set_font("font", "CodeEdit", mono)
-	t.set_font_size("font_size", "CodeEdit", 17)
+	t.set_font_size("font_size", "CodeEdit", 19)
 	t.set_color("font_color", "CodeEdit", TEXT)
 	t.set_color("caret_color", "CodeEdit", MINT)
 	t.set_color("line_number_color", "CodeEdit", TEXT_FAINT)
 	t.set_color("selection_color", "CodeEdit", Color(MINT, 0.22))
 	t.set_color("current_line_color", "CodeEdit", Color(1, 1, 1, 0.035))
 	t.set_color("word_highlighted_color", "CodeEdit", Color(CYAN, 0.12))
-	t.set_constant("line_spacing", "CodeEdit", 3)
+	t.set_constant("line_spacing", "CodeEdit", 9)
 
 	t.set_stylebox("panel", "PopupMenu", _box(PANEL_2, 10, LINE, 1, 8, 8))
 	t.set_color("font_color", "PopupMenu", TEXT)
 	t.set_color("font_hover_color", "PopupMenu", INK)
 	t.set_stylebox("hover", "PopupMenu", _box(MINT, 6, Color(0, 0, 0, 0), 0, 8, 4))
-	t.set_font_size("font_size", "PopupMenu", 15)
+	t.set_font_size("font_size", "PopupMenu", 17)
 
 
 # --------------------------------------------------------------------------
@@ -358,12 +368,12 @@ static func _style_misc(t: Theme) -> void:
 
 	t.set_stylebox("panel", "TooltipPanel", _box(PANEL_3, 8, LINE, 1, 10, 6))
 	t.set_color("font_color", "TooltipLabel", TEXT)
-	t.set_font_size("font_size", "TooltipLabel", 14)
+	t.set_font_size("font_size", "TooltipLabel", 16)
 
 	t.set_stylebox("background", "ProgressBar", _box(PANEL_2, 6, Color(0, 0, 0, 0), 0, 0, 0))
 	t.set_stylebox("fill", "ProgressBar", _box(MINT, 6, Color(0, 0, 0, 0), 0, 0, 0))
 	t.set_color("font_color", "ProgressBar", INK)
-	t.set_font_size("font_size", "ProgressBar", 12)
+	t.set_font_size("font_size", "ProgressBar", 14)
 
 	t.set_color("default_color", "RichTextLabel", TEXT)
 	t.set_stylebox("normal", "RichTextLabel", _box(Color(0, 0, 0, 0), 0, Color(0, 0, 0, 0), 0, 0, 0))

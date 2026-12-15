@@ -6,6 +6,7 @@ const SHELL_PATH := "res://src/ui/editor_shell.gd"
 const UIKitScript := preload("res://src/ui/ui_kit.gd")
 const PaletteScript := preload("res://src/ui/command_palette.gd")
 const ScaffoldScript := preload("res://src/ui/tool_scaffold.gd")
+const ContextPanelScript := preload("res://src/ui/context_panel.gd")
 
 
 func _make_shell():
@@ -32,11 +33,43 @@ func test_theme_has_shell_variations() -> void:
 	assert_true(t.has_stylebox("focus", "Button"))
 
 
+func test_couch_first_type_scale() -> void:
+	var t := ThemeFactory.build()
+	assert_true(t.default_font_size >= 19, "base body text must survive TV distance")
+	assert_true(t.get_font_size("font_size", "RailButton") >= 18, "rail labels >= 18")
+	assert_true(t.get_font_size("font_size", "H2") >= 24, "headings >= 24")
+	assert_true(t.get_font_size("font_size", "Dim") >= 17)
+	assert_true(t.get_font_size("font_size", "Faint") >= 16)
+	assert_true(t.get_font_size("font_size", "CodeEdit") >= 19)
+	assert_true(t.get_constant("line_spacing", "CodeEdit") >= 8, "editor line pitch >= 8")
+
+
+func test_secondary_text_contrast() -> void:
+	# WCAG-ish contrast against the darkest and lightest shell surfaces.
+	for pair in [[ThemeFactory.TEXT_FAINT, ThemeFactory.BG], [ThemeFactory.TEXT_FAINT, ThemeFactory.PANEL_2],
+			[ThemeFactory.TEXT_DIM, ThemeFactory.PANEL_3]]:
+		var fg: Color = pair[0]
+		var bg: Color = pair[1]
+		var lf := _luminance(fg)
+		var lb := _luminance(bg)
+		var ratio := (maxf(lf, lb) + 0.05) / (minf(lf, lb) + 0.05)
+		assert_true(ratio >= 4.5, "secondary text contrast %.2f should be >= 4.5" % ratio)
+
+
+func _luminance(c: Color) -> float:
+	return 0.2126 * _channel(c.r) + 0.7152 * _channel(c.g) + 0.0722 * _channel(c.b)
+
+
+func _channel(x: float) -> float:
+	return x / 12.92 if x <= 0.04045 else pow((x + 0.055) / 1.055, 2.4)
+
+
 func test_focus_ring_is_prominent() -> void:
 	var t := ThemeFactory.build()
 	var focus := t.get_stylebox("focus", "Button") as StyleBoxFlat
 	assert_not_null(focus)
-	assert_true(focus.border_width_left >= 2, "focus ring should be at least 2px")
+	assert_true(focus.border_width_left >= 3, "focus ring should be at least 3px")
+	assert_eq(focus.border_color, Color.WHITE, "focus ring must contrast with mint accents")
 	assert_true(focus.shadow_size > 0, "focus ring should glow")
 
 
@@ -259,3 +292,22 @@ func test_scaffold_populates_every_tool() -> void:
 		assert_true(scaffold._entries.size() >= 1, "no entries for %s" % tool_id)
 		assert_true(scaffold.find_child("PanelTitle", true, false) != null)
 		scaffold.free()
+
+
+# --------------------------------------------------------------------------
+# Right-hand context panel
+# --------------------------------------------------------------------------
+
+func test_context_panel_populates_project() -> void:
+	var panel = ContextPanelScript.new()
+	panel.setup(&"code", ProjectData.new_demo())
+	assert_eq(panel.get_child_count(), 1)
+	var column = panel.get_child(0)
+	assert_true(column.get_child_count() >= 6, "context column should have all sections")
+	assert_not_null(panel.find_child("ProjectTitle", true, false))
+	assert_eq(panel.find_child("ProjectStats", true, false).get_child_count(), 4)
+	assert_eq(panel.find_child("ScriptList", true, false).get_child_count(), 2)
+	assert_not_null(panel.find_child("HelpText", true, false))
+	panel.set_tool(&"sprite")
+	assert_true(panel.find_child("HelpText", true, false).text.contains("paints"))
+	panel.free()

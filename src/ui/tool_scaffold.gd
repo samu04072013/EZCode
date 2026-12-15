@@ -135,7 +135,7 @@ func _build() -> void:
 	var inspector := PanelContainer.new()
 	inspector.name = "Inspector"
 	inspector.theme_type_variation = "Raised"
-	inspector.custom_minimum_size = Vector2(320, 0)
+	inspector.custom_minimum_size = Vector2(340, 0)
 	root.add_child(inspector)
 
 	var detail_col := VBoxContainer.new()
@@ -179,7 +179,7 @@ func _build() -> void:
 
 
 func _column_width(index: int) -> int:
-	return 64 if index == 1 else 78
+	return 76 if index == 1 else 92
 
 
 func _accent() -> Color:
@@ -395,7 +395,7 @@ func _make_row(index: int) -> Button:
 	var button := Button.new()
 	button.name = "Row_%s" % String(entry.name).validate_node_name()
 	button.theme_type_variation = "ListItem"
-	button.custom_minimum_size = Vector2(0, 48)
+	button.custom_minimum_size = Vector2(0, 56)
 	button.focus_mode = Control.FOCUS_ALL
 	button.tooltip_text = String(entry.get("type", ""))
 	button.focus_entered.connect(_on_row_focus.bind(index))
@@ -418,7 +418,7 @@ func _make_row(index: int) -> Button:
 	var name_label := Label.new()
 	name_label.name = "Name"
 	name_label.text = String(entry.name)
-	name_label.add_theme_font_size_override("font_size", 16)
+	name_label.add_theme_font_size_override("font_size", 18)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -429,7 +429,7 @@ func _make_row(index: int) -> Button:
 		var value := Label.new()
 		value.text = String(entry.get(key, ""))
 		value.theme_type_variation = "Faint"
-		value.add_theme_font_size_override("font_size", 12)
+		value.add_theme_font_size_override("font_size", 16)
 		value.custom_minimum_size = Vector2(_column_width(1 if key == "col2" else 2), 0)
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		value.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -475,12 +475,12 @@ func _show_detail(index: int) -> void:
 		var key := Label.new()
 		key.text = String(pair[0]).to_upper()
 		key.theme_type_variation = "SectionLabel"
-		key.custom_minimum_size = Vector2(92, 0)
+		key.custom_minimum_size = Vector2(104, 0)
 		row.add_child(key)
 		var value := Label.new()
 		value.text = String(pair[1])
 		value.theme_type_variation = "Dim"
-		value.add_theme_font_size_override("font_size", 14)
+		value.add_theme_font_size_override("font_size", 16)
 		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		value.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		row.add_child(value)
@@ -540,7 +540,7 @@ func _sprite_preview(entry: Dictionary) -> Control:
 	for i in mini(palette.size(), 16):
 		var swatch := ColorRect.new()
 		swatch.color = palette[i]
-		swatch.custom_minimum_size = Vector2(12, 12)
+		swatch.custom_minimum_size = Vector2(14, 14)
 		palette_row.add_child(swatch)
 	box.add_child(palette_row)
 	return box
@@ -558,14 +558,14 @@ func _sound_preview(sound: Dictionary) -> Control:
 		var tag := Label.new()
 		tag.text = "CH%d %s" % [ci + 1, String(channel.get("wave", "square")).to_upper()]
 		tag.theme_type_variation = "SectionLabel"
-		tag.custom_minimum_size = Vector2(86, 0)
+		tag.custom_minimum_size = Vector2(96, 0)
 		row.add_child(tag)
 		var starts := {}
 		for note in channel.get("notes", []):
 			starts[int(note.get("step", 0))] = true
 		for step in mini(steps, 16):
 			var cell := ColorRect.new()
-			cell.custom_minimum_size = Vector2(9, 9)
+			cell.custom_minimum_size = Vector2(11, 11)
 			cell.color = _accent() if starts.has(step) else ThemeFactory.PANEL_2
 			row.add_child(cell)
 		box.add_child(row)

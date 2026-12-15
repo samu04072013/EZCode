@@ -27,9 +27,9 @@ signal closed
 ## Shared widget factory (preloaded so headless runs work without a class-cache rescan).
 const UiKit := preload("res://src/ui/ui_kit.gd")
 
-const ROW_HEIGHT := 42
-const PANEL_WIDTH := 660
-const LIST_HEIGHT := 400
+const ROW_HEIGHT := 52
+const PANEL_WIDTH := 720
+const LIST_HEIGHT := 380
 
 var _commands: Array = []
 var _rows: Array[Button] = []
