@@ -1,9 +1,9 @@
 {
   "title": "EZCode",
   "subtitle": "On-console game studio \u00b7 Godot + Lua \u00b7 built for Switch-class hardware",
-  "updated": "2026-12-15 16:10",
+  "updated": "2026-12-15 16:40",
   "phase": "Builders landing",
-  "overall_pct": 30,
+  "overall_pct": 34,
   "benchmarks": [
     {
       "name": "SmileBASIC 4",
@@ -34,23 +34,23 @@
     {
       "id": "P3",
       "name": "Node graph",
-      "state": "critique",
-      "round": 1,
-      "note": "Round 1 delivered: GraphEdit canvas, typed ports, inspector, Lua codegen (executed with real lua5.4). Blind critic running."
+      "state": "revising",
+      "round": 2,
+      "note": "Round 1 inconclusive/lost. Round 2: trace mode with inline values, linear execution list, quick-add palette, error markers."
     },
     {
       "id": "P4",
       "name": "Sprite & sound tools",
-      "state": "building",
+      "state": "critique",
       "round": 1,
-      "note": "Sound editor delivered (tracker, synth, piano entry). Sprite editor still building."
+      "note": "Sound editor WON its blind round vs PICO-8 tracker. Sprite editor blind round running."
     },
     {
       "id": "P5",
       "name": "Save / load SD",
-      "state": "critique",
-      "round": 1,
-      "note": "Round 1 delivered: .ezp zip store, atomic saves + backup, project browser, autosave. 153 tests green."
+      "state": "revising",
+      "round": 2,
+      "note": "Round 1 lost to PICO-8 SPLORE. Round 2: dedicated browser surface, dirty state, row verbs, legibility."
     },
     {
       "id": "P6",
@@ -115,6 +115,10 @@
     {
       "time": "16:10",
       "text": "P3 logic graph and P4b sound tracker delivered; blind critic rounds started for P3, P4b and P5."
+    },
+    {
+      "time": "16:40",
+      "text": "P4b sound editor wins its blind round against PICO-8. P3 and P5 sent back for round 2 with the critic's biggest gap."
     }
   ],
   "gallery": [
