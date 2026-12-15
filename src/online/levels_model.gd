@@ -1,0 +1,224 @@
+extends RefCounted
+## Pure data model for the online-levels browser.
+##
+## Parses the shipped local catalog, searches / filters / sorts it and
+## formats the small strings the view shows. No scene tree, no App, no
+## filesystem writes - safe to exercise headless in tests.
+
+const CATALOG_PATH := "res://src/online/catalog.json"
+const LEVELS_DIR := "res://src/online/levels"
+const ALL_CATEGORIES := "All"
+
+const SORT_KEYS: Array[String] = ["popular", "new", "small"]
+const SORT_LABELS := {"popular": "POPULAR", "new": "NEW", "small": "SMALL"}
+
+const MONTHS := ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+	"Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+## Speed used by the simulated download readout (the catalog is local).
+const SIMULATED_SPEED_KBPS := 1024.0
+
+
+# --------------------------------------------------------------------------
+# Catalog
+# --------------------------------------------------------------------------
+
+## Reads and parses catalog.json. Returns [] when the file is missing.
+static func load_catalog(path := CATALOG_PATH) -> Array:
+	if not FileAccess.file_exists(path):
+		return []
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return []
+	var text := f.get_as_text()
+	f.close()
+	return parse_catalog(JSON.parse_string(text))
+
+
+## Accepts either a plain array of entries or { "levels": [...] } and keeps
+## only well-formed, uniquely identified levels.
+static func parse_catalog(raw: Variant) -> Array:
+	var entries: Array = []
+	if raw is Array:
+		entries = raw
+	elif raw is Dictionary and raw.get("levels") is Array:
+		entries = raw["levels"]
+	var out: Array = []
+	var seen := {}
+	for item in entries:
+		if not item is Dictionary:
+			continue
+		var level := normalize_entry(item)
+		if level.is_empty():
+			continue
+		var id := str(level["id"])
+		if seen.has(id):
+			continue
+		seen[id] = true
+		out.append(level)
+	return out
+
+
+## Coerces one raw JSON entry into the shape the view uses. Returns {} when
+## the entry has no usable id or title.
+static func normalize_entry(raw: Dictionary) -> Dictionary:
+	var id := str(raw.get("id", "")).strip_edges()
+	var title := str(raw.get("title", "")).strip_edges()
+	if id == "" or title == "":
+		return {}
+	var tags: Array = []
+	if raw.get("tags") is Array:
+		for tag in raw["tags"]:
+			var text := str(tag).strip_edges()
+			if text != "":
+				tags.append(text)
+	var category := str(raw.get("category", "")).strip_edges()
+	if category == "" and not tags.is_empty():
+		category = str(tags[0])
+	if category == "":
+		category = "Misc"
+	var author := str(raw.get("author", "")).strip_edges()
+	if author == "":
+		author = "unknown"
+	var payload := str(raw.get("payload", "")).strip_edges()
+	if payload == "":
+		payload = LEVELS_DIR.path_join(id + ".ezp")
+	return {
+		"id": id,
+		"title": title,
+		"author": author,
+		"category": category,
+		"description": str(raw.get("description", "")).strip_edges(),
+		"tags": tags,
+		"likes": maxi(0, int(raw.get("likes", 0))),
+		"size_kb": maxi(1, int(raw.get("size_kb", 1))),
+		"updated": str(raw.get("updated", "")).strip_edges(),
+		"version": str(raw.get("version", "1.0")).strip_edges(),
+		"payload": payload,
+	}
+
+
+static func payload_exists(level: Dictionary) -> bool:
+	return FileAccess.file_exists(String(level.get("payload", "")))
+
+
+# --------------------------------------------------------------------------
+# Search / filter / sort
+# --------------------------------------------------------------------------
+
+static func filter_levels(levels: Array, query: String, category := ALL_CATEGORIES) -> Array:
+	var terms := query.to_lower().strip_edges().split(" ", false)
+	var out: Array = []
+	for level in levels:
+		if not level is Dictionary:
+			continue
+		if category != "" and category != ALL_CATEGORIES and String(level.get("category", "")) != category:
+			continue
+		if matches(level, terms):
+			out.append(level)
+	return out
+
+
+static func matches(level: Dictionary, terms: PackedStringArray) -> bool:
+	if terms.is_empty():
+		return true
+	var hay := "%s %s %s %s %s %s" % [
+		str(level.get("id", "")), str(level.get("title", "")),
+		str(level.get("author", "")), str(level.get("category", "")),
+		" ".join(PackedStringArray(level.get("tags", []))),
+		str(level.get("description", "")),
+	]
+	hay = hay.to_lower()
+	for term in terms:
+		if not hay.contains(term):
+			return false
+	return true
+
+
+## Returns a sorted copy. [param extra_likes] maps id -> locally added likes
+## so the Popular order follows a like the user just gave.
+static func sort_levels(levels: Array, sort_key: String, extra_likes := {}) -> Array:
+	var out := levels.duplicate()
+	match sort_key:
+		"new":
+			out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				var ua := str(a.get("updated", ""))
+				var ub := str(b.get("updated", ""))
+				if ua != ub:
+					return ua > ub
+				return str(a.get("title", "")) < str(b.get("title", "")))
+		"small":
+			out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				var sa := int(a.get("size_kb", 0))
+				var sb := int(b.get("size_kb", 0))
+				if sa != sb:
+					return sa < sb
+				return str(a.get("title", "")) < str(b.get("title", "")))
+		_:
+			out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				var la := int(a.get("likes", 0)) + int(extra_likes.get(str(a.get("id", "")), 0))
+				var lb := int(b.get("likes", 0)) + int(extra_likes.get(str(b.get("id", "")), 0))
+				if la != lb:
+					return la > lb
+				return str(a.get("title", "")) < str(b.get("title", "")))
+	return out
+
+
+static func apply(levels: Array, query: String, category: String, sort_key: String,
+		extra_likes := {}) -> Array:
+	return sort_levels(filter_levels(levels, query, category), sort_key, extra_likes)
+
+
+## Unique categories in catalog order, with All first.
+static func categories(levels: Array) -> Array:
+	var out: Array = [ALL_CATEGORIES]
+	for level in levels:
+		if not level is Dictionary:
+			continue
+		var category := str(level.get("category", "Misc"))
+		if not out.has(category):
+			out.append(category)
+	return out
+
+
+# --------------------------------------------------------------------------
+# Formatting
+# --------------------------------------------------------------------------
+
+static func fmt_size(kb: int) -> String:
+	if kb >= 1024:
+		return "%.1f MB" % (kb / 1024.0)
+	return "%d KB" % maxi(0, kb)
+
+
+static func fmt_date(iso: String) -> String:
+	var parts := iso.split("-")
+	if parts.size() != 3:
+		return iso if iso != "" else "unknown"
+	var year := int(parts[0])
+	var month := int(parts[1])
+	var day := int(parts[2])
+	if month < 1 or month > 12:
+		return iso
+	return "%s %d, %d" % [MONTHS[month - 1], day, year]
+
+
+static func fmt_tags(tags: Array, limit := 0) -> String:
+	var shown := tags if limit <= 0 else tags.slice(0, limit)
+	return " · ".join(PackedStringArray(shown))
+
+
+## Deterministic readout for the clearly-labelled simulated download.
+static func download_text(progress: float, size_kb: int, speed_kbps := SIMULATED_SPEED_KBPS) -> Dictionary:
+	var p := clampf(progress, 0.0, 1.0)
+	var percent := int(round(p * 100.0))
+	var total := maxi(1, size_kb)
+	var done_kb := int(round(total * p))
+	var remaining := maxf(0.0, float(total - done_kb))
+	var eta := int(ceil(remaining / maxf(1.0, speed_kbps)))
+	return {
+		"percent": percent,
+		"eta": eta,
+		"done_kb": done_kb,
+		"text": "%d%%  ·  %s / %s  ·  ETA %ds" % [percent, fmt_size(done_kb), fmt_size(total), eta],
+	}

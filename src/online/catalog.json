@@ -1,0 +1,109 @@
+{
+	"format": 1,
+	"source": "local-bundle",
+	"note": "Community catalog bundled with EZCode. No server is contacted; installs are copies in project storage.",
+	"levels": [
+		{
+			"id": "neon_runner",
+			"title": "Neon Runner",
+			"author": "pixelkat",
+			"category": "Arcade",
+			"description": "A synthwave sprint through a collapsing grid. Jump the gaps, grab the shards and keep the combo meter alive. One more run, we promise.",
+			"tags": [
+				"Arcade",
+				"Fast",
+				"Combo"
+			],
+			"likes": 428,
+			"size_kb": 3,
+			"updated": "2026-11-02",
+			"version": "1.3",
+			"payload": "res://src/online/levels/neon_runner.ezp"
+		},
+		{
+			"id": "star_drifter",
+			"title": "Star Drifter",
+			"author": "vega_dev",
+			"category": "Shooter",
+			"description": "Drift through a debris belt, mine asteroids and hold the line against drone swarms. Endless mode included for the brave.",
+			"tags": [
+				"Shooter",
+				"Space",
+				"Endless"
+			],
+			"likes": 312,
+			"size_kb": 3,
+			"updated": "2026-10-18",
+			"version": "0.9.2",
+			"payload": "res://src/online/levels/star_drifter.ezp"
+		},
+		{
+			"id": "dungeon_dash",
+			"title": "Dungeon Dash",
+			"author": "torchbearer",
+			"category": "Roguelike",
+			"description": "A pocket-sized dungeon crawl: three floors, cursed chests and a torch that is always dying. Find the stairs before the dark finds you.",
+			"tags": [
+				"Roguelike",
+				"Pixel",
+				"Hard"
+			],
+			"likes": 265,
+			"size_kb": 3,
+			"updated": "2026-09-27",
+			"version": "2.0",
+			"payload": "res://src/online/levels/dungeon_dash.ezp"
+		},
+		{
+			"id": "chip_tune_lab",
+			"title": "Chip Tune Lab",
+			"author": "8bitmimi",
+			"category": "Music",
+			"description": "A tiny tracker toy. Paint notes on the grid, layer square and triangle channels, then watch the waveform dance. Share your loop with a friend.",
+			"tags": [
+				"Music",
+				"Toy",
+				"Tracker"
+			],
+			"likes": 197,
+			"size_kb": 3,
+			"updated": "2026-11-09",
+			"version": "1.1",
+			"payload": "res://src/online/levels/chip_tune_lab.ezp"
+		},
+		{
+			"id": "blob_farm",
+			"title": "Blob Farm",
+			"author": "mossy",
+			"category": "Cozy",
+			"description": "Raise a paddock of wobbly blobs, water the neon sprouts and trade for hats. Nothing can hurt you here. That is the whole point.",
+			"tags": [
+				"Cozy",
+				"Sim",
+				"Chill"
+			],
+			"likes": 154,
+			"size_kb": 3,
+			"updated": "2026-08-30",
+			"version": "0.7",
+			"payload": "res://src/online/levels/blob_farm.ezp"
+		},
+		{
+			"id": "gravity_golf",
+			"title": "Gravity Golf",
+			"author": "par_king",
+			"category": "Puzzle",
+			"description": "Mini golf in zero-g: bend shots around planets, bank off moons and curse the black hole on hole 7. Aim with the stick, hold A to charge.",
+			"tags": [
+				"Puzzle",
+				"Physics",
+				"Golf"
+			],
+			"likes": 121,
+			"size_kb": 4,
+			"updated": "2026-10-05",
+			"version": "1.0",
+			"payload": "res://src/online/levels/gravity_golf.ezp"
+		}
+	]
+}

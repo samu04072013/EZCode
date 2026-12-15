@@ -12,7 +12,7 @@ config_version=5
 
 config/name="EZCode"
 config/description="On-console game creation studio for controller-first console-style play: 1080p handheld, up to 4K TV. Godot + Lua."
-run/main_scene="res://scenes/editor_shell.tscn"
+run/main_scene="res://src/menu/main_menu.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 boot_splash/bg_color=Color(0.043, 0.055, 0.09, 1)
 config/icon="res://icon.svg"
