@@ -1,65 +1,88 @@
 extends Control
 ## P6 - real-time preview and testing mode with hot reload.
 ##
-## Full-screen overlay mounted by the editor shell. It owns the game
-## viewport (640x360 logical, integer-scaled), the runner toolbar, the
-## performance HUD and the error console. The Lua VM itself lives in
-## App.lua (LuaHost contract); PreviewRunner drives it and this script
-## supplies the game API + draw buffer.
+## The 640x360 game screen is integer-scaled to the whole viewport (2x at
+## 720p, 3x at 1080p, 6x at 4K) and the dev chrome floats above it: a
+## status/run bar on top, a hint + performance strip at the bottom and a
+## log/source drawer on the right. The game is always the dominant surface,
+## the RUNNING/PAUSED/ERROR state is readable from the couch, and every log
+## error jumps to its source line without leaving the screen.
 
 const Runner := preload("res://src/preview/preview_runner.gd")
 const DrawBuffer := preload("res://src/preview/draw_buffer.gd")
 const GameAPI := preload("res://src/preview/game_api.gd")
 const CanvasNode := preload("res://src/preview/game_canvas.gd")
 const GraphCompiler := preload("res://src/preview/graph_compiler.gd")
+const LogModel := preload("res://src/preview/log_model.gd")
+const Style := preload("res://src/preview/preview_style.gd")
 
 const FRAME_STEP := 1.0 / 60.0
-const CONSOLE_MAX_LINES := 200
 const HUD_REFRESH := 0.12
 ## Integer zoom steps offered by the Zoom button: auto-fit then 1x..6x.
 const ZOOM_STEPS: Array[int] = [0, 1, 2, 3, 4, 6]
+
+## Compatibility shim, loaded before the project's own scripts.
+## The Godot->Lua bridge returns a single value per call, but the shared
+## demo API expects `local ax, ay = btn("left")`. If btn() hands back a
+## Vector2-style table, unpack it into two numbers; if a future bridge
+## already returns two values, pass them through untouched.
+const BOOT_SHIM := """local _preview_btn = btn
+if _preview_btn then
+  function btn(name)
+    local a, b = _preview_btn(name)
+    if b ~= nil then return a, b end
+    if type(a) == "table" and a.x ~= nil then return a.x, a.y end
+    return a
+  end
+end
+"""
 
 var _runner
 var _buffer
 var _api
 var _audio: AudioStreamPlayer
 var _canvas
+var _log
+var _hot_timer: Timer
 
-var _panel: PanelContainer
-var _panel_margin: MarginContainer
-var _header: Control
-var _side: Control
-var _footer: Control
-var _game_frame: PanelContainer
-var _caption: HBoxContainer
-var _caption_left: Label
-var _main_row: HBoxContainer
-var _full_hint: Label
+# Chrome -------------------------------------------------------------------
+var _top_bar: PanelContainer
+var _bottom_bar: PanelContainer
+var _drawer: PanelContainer
+var _state_strip: ColorRect
 var _title: Label
 var _mode_label: Label
+var _status_panel: PanelContainer
+var _status_dot: ColorRect
 var _status_chip: Label
-
 var _run_button: Button
+var _restart_button: Button
 var _stop_button: Button
 var _pause_button: Button
 var _step_button: Button
 var _reload_button: Button
+var _jump_button: Button
+var _log_button: Button
+var _zoom_button: Button
 var _full_button: Button
 var _auto_button: Button
-var _zoom_button: Button
-var _zoom_index := 0
 var _hot_label: Label
 var _hud_labels := {}
-var _perf_note: Label
+var _log_list: ItemList
+var _log_meta: Label
+var _detail: RichTextLabel
+var _source_view: RichTextLabel
+var _source_path: Label
+var _source_hint: Label
+var _full_hint: Label
 
-var _console: RichTextLabel
-var _console_meta: Label
-var _console_entries: Array[String] = []
-
-var _hot_timer: Timer
+var _cinema := false
+var _drawer_open := true
+var _zoom_index := 0
 var _accum := 0.0
 var _hud_timer := 0.0
-var _fullscreen := false
+var _last_source := ""
+var _last_line := 0
 
 
 func _ready() -> void:
@@ -67,6 +90,7 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	visible = false
 	_buffer = DrawBuffer.new()
+	_log = LogModel.new()
 	_audio = AudioStreamPlayer.new()
 	_audio.name = "GameAudio"
 	add_child(_audio)
@@ -75,6 +99,7 @@ func _ready() -> void:
 	_connect_app()
 	_update_status_chip()
 	_update_buttons()
+	_render_source(App.project.entry_script if App.project != null else "main.lua", 1)
 	if String(App.debug_flags.get("extra", "")) == "preview":
 		call_deferred("_start_preview")
 
@@ -112,23 +137,6 @@ func _build_api() -> Dictionary:
 	return _api.build_api()
 
 
-## Compatibility shim, loaded before the project's own scripts.
-## The Godot->Lua bridge returns a single value per call, but the shared
-## demo API expects `local ax, ay = btn("left")`. If btn() hands back a
-## Vector2-style table, unpack it into two numbers; if a future bridge
-## already returns two values, pass them through untouched.
-const BOOT_SHIM := """local _preview_btn = btn
-if _preview_btn then
-  function btn(name)
-    local a, b = _preview_btn(name)
-    if b ~= nil then return a, b end
-    if type(a) == "table" and a.x ~= nil then return a.x, a.y end
-    return a
-  end
-end
-"""
-
-
 ## Every Lua source the preview should load: a small boot shim, project
 ## scripts, and one generated chunk per logic graph.
 func _collect_sources() -> Dictionary:
@@ -150,51 +158,44 @@ func _collect_sources() -> Dictionary:
 # --------------------------------------------------------------------------
 
 func _build() -> void:
-	var backdrop := ColorRect.new()
-	backdrop.color = Color(ThemeFactory.BG_DEEP, 0.88)
-	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(backdrop)
+	# The game fills the viewport at an integer scale; chrome floats above.
+	_canvas = CanvasNode.new()
+	_canvas.buffer = _buffer
+	_canvas.project = App.project
+	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_canvas)
 
-	_panel_margin = MarginContainer.new()
-	_panel_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_apply_margins()
-	add_child(_panel_margin)
+	_top_bar = _build_top_bar()
+	_anchor_top_wide(_top_bar, 46.0)
+	add_child(_top_bar)
 
-	_panel = PanelContainer.new()
-	_panel.add_theme_stylebox_override("panel", _box(ThemeFactory.PANEL, 16,
-			ThemeFactory.LINE, 1, 18, 16))
-	_panel_margin.add_child(_panel)
+	_state_strip = ColorRect.new()
+	_state_strip.color = Style.TEXT_LO
+	_state_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_anchor_top_wide(_state_strip, 3.0)
+	add_child(_state_strip)
 
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 12)
-	_panel.add_child(column)
+	_drawer = _build_drawer()
+	add_child(_drawer)
 
-	_header = _build_header()
-	column.add_child(_header)
-
-	_main_row = HBoxContainer.new()
-	_main_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_main_row.add_theme_constant_override("separation", 18)
-	column.add_child(_main_row)
-
-	_game_frame = _build_game_area()
-	_main_row.add_child(_game_frame)
-
-	_side = _build_side()
-	_main_row.add_child(_side)
-
-	_footer = _build_footer()
-	column.add_child(_footer)
+	_bottom_bar = _build_bottom_bar()
+	_anchor_bottom_wide(_bottom_bar, 32.0)
+	add_child(_bottom_bar)
 
 	_full_hint = Label.new()
-	_full_hint.text = "B / Esc  exit fullscreen      F11  windowed"
-	_full_hint.theme_type_variation = "Faint"
-	_full_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_full_hint.text = "A  exit      B  jump      L  log"
+	_full_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_full_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_full_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_full_hint.offset_top = -36
-	_full_hint.offset_bottom = -10
+	_full_hint.add_theme_font_size_override("font_size", 13)
+	_full_hint.add_theme_color_override("font_color", Style.TEXT_MID)
+	_full_hint.anchor_left = 0.0
+	_full_hint.anchor_right = 1.0
+	_full_hint.anchor_top = 1.0
+	_full_hint.anchor_bottom = 1.0
+	_full_hint.offset_top = -30
+	_full_hint.offset_bottom = -8
+	_full_hint.offset_left = 0
+	_full_hint.offset_right = -16
 	_full_hint.visible = false
 	add_child(_full_hint)
 
@@ -204,18 +205,46 @@ func _build() -> void:
 	_hot_timer.timeout.connect(_on_hot_timer_timeout)
 	add_child(_hot_timer)
 
-
-func _apply_margins() -> void:
-	var pad := 16 if App.mode == App.MODE_HANDHELD else 28
-	_panel_margin.add_theme_constant_override("margin_left", pad)
-	_panel_margin.add_theme_constant_override("margin_right", pad)
-	_panel_margin.add_theme_constant_override("margin_top", 20)
-	_panel_margin.add_theme_constant_override("margin_bottom", 18)
+	_apply_layout()
+	_update_caption()
+	get_viewport().size_changed.connect(_on_viewport_resized)
 
 
-func _build_header() -> Control:
+func _anchor_top_wide(c: Control, height: float) -> void:
+	c.anchor_left = 0.0
+	c.anchor_right = 1.0
+	c.anchor_top = 0.0
+	c.anchor_bottom = 0.0
+	c.offset_left = 0.0
+	c.offset_right = 0.0
+	c.offset_top = 0.0
+	c.offset_bottom = height
+
+
+func _anchor_bottom_wide(c: Control, height: float) -> void:
+	c.anchor_left = 0.0
+	c.anchor_right = 1.0
+	c.anchor_top = 1.0
+	c.anchor_bottom = 1.0
+	c.offset_left = 0.0
+	c.offset_right = 0.0
+	c.offset_top = -height
+	c.offset_bottom = 0.0
+
+
+func _build_top_bar() -> PanelContainer:
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", _bar_box(false))
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 6)
+	margin.add_theme_constant_override("margin_bottom", 6)
+	bar.add_child(margin)
+
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	row.add_theme_constant_override("separation", 8)
+	margin.add_child(row)
 
 	var badge := PanelContainer.new()
 	badge.theme_type_variation = "Chip"
@@ -227,35 +256,266 @@ func _build_header() -> Control:
 	row.add_child(badge)
 
 	_title = Label.new()
-	_title.theme_type_variation = "Dim"
 	_title.text = App.project.project_name if App.project != null else "Project"
+	_title.add_theme_font_size_override("font_size", 15)
+	_title.add_theme_color_override("font_color", Style.TEXT_HI)
 	row.add_child(_title)
+
+	_mode_label = Label.new()
+	_mode_label.add_theme_font_size_override("font_size", 12)
+	_mode_label.add_theme_color_override("font_color", Style.TEXT_LO)
+	row.add_child(_mode_label)
+	_refresh_mode_label()
+
+	_status_panel = PanelContainer.new()
+	_status_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var status_row := HBoxContainer.new()
+	status_row.add_theme_constant_override("separation", 6)
+	_status_dot = ColorRect.new()
+	_status_dot.color = Style.TEXT_LO
+	_status_dot.custom_minimum_size = Vector2(9, 9)
+	_status_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_status_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_row.add_child(_status_dot)
+	_status_chip = Label.new()
+	_status_chip.text = "READY"
+	_status_chip.add_theme_font_size_override("font_size", 13)
+	_status_chip.add_theme_color_override("font_color", Style.TEXT_LO)
+	status_row.add_child(_status_chip)
+	_status_panel.add_child(status_row)
+	row.add_child(_status_panel)
+
+	_hot_label = Label.new()
+	_hot_label.text = "auto reload"
+	_hot_label.add_theme_font_size_override("font_size", 12)
+	_hot_label.add_theme_color_override("font_color", Style.TEXT_LO)
+	_hot_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_hot_label)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
 
-	_mode_label = Label.new()
-	_mode_label.theme_type_variation = "Faint"
-	row.add_child(_mode_label)
-	_refresh_mode_label()
+	_run_button = _bar_button("Run", "PrimaryButton", _start_preview)
+	_restart_button = _bar_button("Restart", "GhostButton", _restart)
+	_stop_button = _bar_button("Stop", "GhostButton", _stop_game)
+	_pause_button = _bar_button("Pause", "GhostButton", _toggle_pause)
+	_step_button = _bar_button("Step", "GhostButton", _step_frame)
+	_reload_button = _bar_button("Reload", "GhostButton", _reload)
+	_jump_button = _bar_button("Jump", "GhostButton", _on_jump_pressed)
+	for b in [_run_button, _restart_button, _stop_button, _pause_button,
+			_step_button, _reload_button, _jump_button]:
+		row.add_child(b)
+	return bar
 
-	var chip := PanelContainer.new()
-	chip.theme_type_variation = "Chip"
-	_status_chip = Label.new()
-	_status_chip.text = "READY"
-	_status_chip.add_theme_font_size_override("font_size", 12)
-	_status_chip.add_theme_color_override("font_color", ThemeFactory.TEXT_DIM)
-	chip.add_child(_status_chip)
-	row.add_child(chip)
-	return row
+
+func _bar_button(text: String, variation: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.theme_type_variation = variation
+	b.focus_mode = Control.FOCUS_ALL
+	b.custom_minimum_size = Vector2(62, 32)
+	b.add_theme_font_size_override("font_size", 13)
+	b.pressed.connect(cb)
+	return b
+
+
+func _build_bottom_bar() -> PanelContainer:
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", _bar_box(true))
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 3)
+	margin.add_theme_constant_override("margin_bottom", 3)
+	bar.add_child(margin)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	margin.add_child(row)
+
+	var hint := Label.new()
+	hint.text = "Y Run  X Stop  Start Pause  B Jump  A Back  L Log"
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", Style.TEXT_MID)
+	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(hint)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
+
+	for pair in [["FPS", "fps"], ["MS", "frame"], ["LUA", "lua"], ["MEM", "mem"],
+			["VIEW", "view"], ["ZOOM", "zoom"]]:
+		var key := Label.new()
+		key.text = String(pair[0])
+		key.add_theme_font_size_override("font_size", 11)
+		key.add_theme_color_override("font_color", Style.TEXT_LO)
+		key.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(key)
+		var value := Label.new()
+		value.text = "--"
+		value.add_theme_font_size_override("font_size", 13)
+		value.add_theme_color_override("font_color", Style.TEXT_HI)
+		value.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(value)
+		_hud_labels[String(pair[1])] = value
+
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(8, 0)
+	row.add_child(gap)
+
+	_log_button = _bar_button("Log", "GhostButton", _toggle_drawer)
+	_zoom_button = _bar_button("Zoom auto", "GhostButton", _cycle_zoom)
+	_full_button = _bar_button("Full", "GhostButton", _toggle_cinema)
+	for b in [_log_button, _zoom_button, _full_button]:
+		b.custom_minimum_size = Vector2(0, 25)
+		b.add_theme_font_size_override("font_size", 12)
+		row.add_child(b)
+	return bar
+
+
+func _build_drawer() -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.anchor_left = 1.0
+	panel.anchor_right = 1.0
+	panel.anchor_top = 0.0
+	panel.anchor_bottom = 1.0
+	panel.offset_left = -384.0
+	panel.offset_right = -12.0
+	panel.offset_top = 54.0
+	panel.offset_bottom = -42.0
+	panel.add_theme_stylebox_override("panel",
+			_box(Style.DRAWER_BG, 12, ThemeFactory.LINE, 1, 12, 10))
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	panel.add_child(v)
+
+	# Log header --------------------------------------------------------------
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	var tag := Label.new()
+	tag.text = "LOG"
+	tag.add_theme_font_size_override("font_size", 12)
+	tag.add_theme_color_override("font_color", Style.TEXT_MID)
+	head.add_child(tag)
+	_log_meta = Label.new()
+	_log_meta.text = "0 entries"
+	_log_meta.add_theme_font_size_override("font_size", 12)
+	_log_meta.add_theme_color_override("font_color", Style.TEXT_LO)
+	head.add_child(_log_meta)
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(gap)
+	_auto_button = Button.new()
+	_auto_button.text = "Auto"
+	_auto_button.toggle_mode = true
+	_auto_button.button_pressed = true
+	_auto_button.theme_type_variation = "GhostButton"
+	_auto_button.focus_mode = Control.FOCUS_ALL
+	_auto_button.custom_minimum_size = Vector2(0, 24)
+	_auto_button.add_theme_font_size_override("font_size", 11)
+	_auto_button.toggled.connect(_on_auto_toggled)
+	head.add_child(_auto_button)
+	v.add_child(head)
+
+	# Severity-colored log list ------------------------------------------------
+	_log_list = ItemList.new()
+	_log_list.custom_minimum_size = Vector2(0, 168)
+	_log_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_log_list.size_flags_stretch_ratio = 0.42
+	_log_list.focus_mode = Control.FOCUS_ALL
+	_log_list.allow_reselect = true
+	_log_list.add_theme_font_size_override("font_size", 13)
+	_log_list.add_theme_stylebox_override("panel", _box(Color("#06080f"), 8,
+			ThemeFactory.LINE, 1, 6, 4))
+	_log_list.add_theme_stylebox_override("selected", _box(Color(ThemeFactory.MINT, 0.20),
+			6, ThemeFactory.MINT, 1, 4, 1))
+	_log_list.add_theme_stylebox_override("selected_focus", _box(Color(ThemeFactory.MINT, 0.28),
+			6, ThemeFactory.MINT, 1, 4, 1))
+	_log_list.add_theme_stylebox_override("focus", _box(Color(0, 0, 0, 0), 8,
+			ThemeFactory.CYAN, 1, 0, 0))
+	_log_list.add_theme_color_override("font_color", Style.TEXT_MID)
+	_log_list.add_theme_color_override("font_selected_color", Style.TEXT_HI)
+	_log_list.add_theme_color_override("guide_color", ThemeFactory.LINE_SOFT)
+	_log_list.item_selected.connect(_on_log_selected)
+	_log_list.item_activated.connect(_on_log_activated)
+	v.add_child(_log_list)
+
+	# Detail strip -------------------------------------------------------------
+	_detail = RichTextLabel.new()
+	_detail.bbcode_enabled = true
+	_detail.fit_content = false
+	_detail.scroll_active = true
+	_detail.custom_minimum_size = Vector2(0, 52)
+	_detail.add_theme_font_size_override("normal_font_size", 12)
+	var mono := ThemeFactory.mono_font()
+	if mono != null:
+		_detail.add_theme_font_override("normal_font", mono)
+	v.add_child(_detail)
+
+	var sep := HSeparator.new()
+	v.add_child(sep)
+
+	# Source header ------------------------------------------------------------
+	var shead := HBoxContainer.new()
+	shead.add_theme_constant_override("separation", 8)
+	var stag := Label.new()
+	stag.text = "SOURCE"
+	stag.add_theme_font_size_override("font_size", 12)
+	stag.add_theme_color_override("font_color", Style.TEXT_MID)
+	shead.add_child(stag)
+	_source_path = Label.new()
+	_source_path.text = "main.lua:1"
+	_source_path.add_theme_font_size_override("font_size", 12)
+	_source_path.add_theme_color_override("font_color", ThemeFactory.MINT)
+	shead.add_child(_source_path)
+	var sgap := Control.new()
+	sgap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	shead.add_child(sgap)
+	_source_hint = Label.new()
+	_source_hint.text = "B jump"
+	_source_hint.add_theme_font_size_override("font_size", 11)
+	_source_hint.add_theme_color_override("font_color", Style.TEXT_LO)
+	shead.add_child(_source_hint)
+	v.add_child(shead)
+
+	_source_view = RichTextLabel.new()
+	_source_view.bbcode_enabled = true
+	_source_view.scroll_following = true
+	_source_view.selection_enabled = true
+	_source_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_source_view.size_flags_stretch_ratio = 0.58
+	_source_view.custom_minimum_size = Vector2(0, 150)
+	_source_view.add_theme_font_size_override("normal_font_size", 13)
+	if mono != null:
+		_source_view.add_theme_font_override("normal_font", mono)
+	v.add_child(_source_view)
+	return panel
+
+
+func _bar_box(bottom: bool) -> StyleBoxFlat:
+	var s := _box(Color(ThemeFactory.BG, 0.94), 0, ThemeFactory.LINE, 1, 0, 0)
+	if bottom:
+		s.border_width_top = 1
+		s.border_width_bottom = 0
+	else:
+		s.border_width_bottom = 1
+		s.border_width_top = 0
+	return s
+
+
+func _on_viewport_resized() -> void:
+	if _canvas != null:
+		_canvas.queue_redraw()
+	_update_caption()
+	_update_hud()
 
 
 func _refresh_mode_label() -> void:
 	if _mode_label == null:
 		return
-	# Always derive the size from the live viewport - the app may run at
-	# 720p, 1080p or 4K, so no resolution is ever hardcoded.
 	var mode_text := "HANDHELD" if App.mode == App.MODE_HANDHELD else "TV"
 	_mode_label.text = "%s · %s" % [mode_text, _viewport_text()]
 
@@ -265,242 +525,63 @@ func _viewport_text() -> String:
 	return "%d×%d" % [int(vp.x), int(vp.y)]
 
 
-func _build_game_area() -> PanelContainer:
-	var frame := PanelContainer.new()
-	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	frame.add_theme_stylebox_override("panel", _neon_box(2, 12))
-
-	var inner := VBoxContainer.new()
-	inner.add_theme_constant_override("separation", 6)
-	frame.add_child(inner)
-
-	_canvas = CanvasNode.new()
-	_canvas.buffer = _buffer
-	_canvas.project = App.project
-	_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_canvas.custom_minimum_size = Vector2(320, 180)
-	inner.add_child(_canvas)
-
-	_caption = HBoxContainer.new()
-	_caption_left = Label.new()
-	_caption_left.theme_type_variation = "Faint"
-	_caption.add_child(_caption_left)
-	var gap := Control.new()
-	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_caption.add_child(gap)
-	var right := Label.new()
-	right.text = "60 fps cap"
-	right.theme_type_variation = "Faint"
-	_caption.add_child(right)
-	inner.add_child(_caption)
-	_update_caption()
-	return frame
-
-
 ## The 640x360 logical screen is always integer-scaled; the caption reports
 ## the scale actually in use so it stays truthful at 720p, 1080p and 4K.
 func _update_caption() -> void:
-	if _caption_left == null or _canvas == null:
+	if _canvas == null:
 		return
 	var factor: int = _canvas.scale_factor()
 	var mode := "auto" if _canvas.fixed_scale == 0 else "locked"
-	_caption_left.text = "640×360 logical · %dx %s · pixel-perfect" % [factor, mode]
-
-
-func _build_side() -> Control:
-	var side := VBoxContainer.new()
-	side.custom_minimum_size = Vector2(372, 0)
-	side.add_theme_constant_override("separation", 12)
-	side.add_child(_build_toolbar())
-	side.add_child(_build_hud())
-	side.add_child(_build_console())
-	return side
-
-
-func _build_toolbar() -> Control:
-	var panel := PanelContainer.new()
-	panel.theme_type_variation = "Raised"
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
-	panel.add_child(v)
-
-	var head := HBoxContainer.new()
-	var tag := Label.new()
-	tag.text = "RUNNER"
-	tag.theme_type_variation = "Badge"
-	head.add_child(tag)
-	var gap := Control.new()
-	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(gap)
-	_hot_label = Label.new()
-	_hot_label.text = "auto reload"
-	_hot_label.theme_type_variation = "Faint"
-	head.add_child(_hot_label)
-	v.add_child(head)
-
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
-	_run_button = _tool_button("Run", "PrimaryButton", _start_preview)
-	_stop_button = _tool_button("Stop", "GhostButton", _close_preview)
-	_pause_button = _tool_button("Pause", "GhostButton", _toggle_pause)
-	_step_button = _tool_button("Step", "GhostButton", _step_frame)
-	_reload_button = _tool_button("Reload", "GhostButton", _reload)
-	_full_button = _tool_button("Full", "GhostButton", _toggle_fullscreen)
-	for b in [_run_button, _stop_button, _pause_button, _step_button, _reload_button, _full_button]:
-		grid.add_child(b)
-	v.add_child(grid)
-
-	var auto_row := HBoxContainer.new()
-	auto_row.add_theme_constant_override("separation", 8)
-	_auto_button = Button.new()
-	_auto_button.text = "Auto ⟳"
-	_auto_button.toggle_mode = true
-	_auto_button.button_pressed = true
-	_auto_button.theme_type_variation = "GhostButton"
-	_auto_button.focus_mode = Control.FOCUS_ALL
-	_auto_button.toggled.connect(_on_auto_toggled)
-	auto_row.add_child(_auto_button)
-	_zoom_button = _tool_button("Zoom auto", "GhostButton", _cycle_zoom)
-	auto_row.add_child(_zoom_button)
-	v.add_child(auto_row)
-	return panel
-
-
-func _tool_button(text: String, variation: String, cb: Callable) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.theme_type_variation = variation
-	b.focus_mode = Control.FOCUS_ALL
-	b.custom_minimum_size = Vector2(0, 38)
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.pressed.connect(cb)
-	return b
-
-
-func _build_hud() -> Control:
-	var panel := PanelContainer.new()
-	panel.theme_type_variation = "Raised"
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
-	panel.add_child(v)
-
-	var head := HBoxContainer.new()
-	var tag := Label.new()
-	tag.text = "PERFORMANCE"
-	tag.theme_type_variation = "Badge"
-	head.add_child(tag)
-	var gap := Control.new()
-	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(gap)
-	var target := Label.new()
-	target.text = "16.7 ms budget"
-	target.theme_type_variation = "Faint"
-	head.add_child(target)
-	v.add_child(head)
-
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 2)
-	for pair in [["FPS", "fps"], ["FRAME", "frame"], ["LUA", "lua"], ["MEM", "mem"],
-			["VIEW", "view"], ["ZOOM", "zoom"]]:
-		var key := Label.new()
-		key.text = String(pair[0])
-		key.theme_type_variation = "Faint"
-		grid.add_child(key)
-		var value := Label.new()
-		value.text = "--"
-		value.theme_type_variation = "MonoSmall"
-		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_child(value)
-		_hud_labels[String(pair[1])] = value
-	v.add_child(grid)
-
-	_perf_note = Label.new()
-	_perf_note.text = "idle · waiting for a run"
-	_perf_note.theme_type_variation = "Faint"
-	v.add_child(_perf_note)
-	return panel
-
-
-func _build_console() -> Control:
-	var panel := PanelContainer.new()
-	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", _box(Color("#06080f"), 10,
-			ThemeFactory.LINE, 1, 12, 10))
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
-	panel.add_child(v)
-
-	var head := HBoxContainer.new()
-	var tag := Label.new()
-	tag.text = "CONSOLE"
-	tag.theme_type_variation = "Badge"
-	head.add_child(tag)
-	var gap := Control.new()
-	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(gap)
-	_console_meta = Label.new()
-	_console_meta.text = "0 lines"
-	_console_meta.theme_type_variation = "Faint"
-	head.add_child(_console_meta)
-	v.add_child(head)
-
-	_console = RichTextLabel.new()
-	_console.bbcode_enabled = true
-	_console.scroll_following = true
-	_console.selection_enabled = true
-	_console.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_console.custom_minimum_size = Vector2(0, 150)
-	_console.add_theme_font_size_override("normal_font_size", 13)
-	var mono := ThemeFactory.mono_font()
-	if mono != null:
-		_console.add_theme_font_override("normal_font", mono)
-	v.add_child(_console)
-	return panel
-
-
-func _build_footer() -> Control:
-	var row := HBoxContainer.new()
-	var hint := Label.new()
-	hint.text = "F5 Run · F6 Stop · P Pause · N Step · R Reload · Z Zoom · F11 Fullscreen"
-	hint.theme_type_variation = "Faint"
-	row.add_child(hint)
-	var gap := Control.new()
-	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(gap)
-	var right := Label.new()
-	right.text = "L/R tools keep working · Ctrl+S saves"
-	right.theme_type_variation = "Faint"
-	row.add_child(right)
-	return row
+	if _source_hint != null:
+		_source_hint.text = "B jump · %dx %s" % [factor, mode]
 
 
 # --------------------------------------------------------------------------
 # Run control
 # --------------------------------------------------------------------------
 
-
 func _start_preview() -> void:
 	_show_overlay()
 	if _runner.is_active():
 		_reload("run")
 		return
-	_console_clear()
+	_log.clear()
+	_refresh_log_list()
 	_buffer.clear()
 	_canvas.placeholder_text = ""
 	_canvas.placeholder_hint = ""
 	if App.project != null:
 		_runner.entry_name = App.project.entry_script
 		_title.text = App.project.project_name
-	_append_console("[color=#5b657f]run[/color] %s · %d script(s)" % [
+	_log_add(LogModel.INFO, "run %s · %d script(s)" % [
 		_runner.entry_name, _collect_sources().size()])
 	_runner.start()
+	_update_buttons()
+	_update_status_chip()
+	if not _runner.is_active():
+		_render_source(_runner.entry_name, 1)
+
+
+func _restart() -> void:
+	if _runner == null:
+		return
+	if not _runner.is_active():
+		_start_preview()
+		return
+	_log.clear()
+	_refresh_log_list()
+	_log_add(LogModel.INFO, "restart %s" % _runner.entry_name)
+	_runner.reload("restart")
+	_update_buttons()
+	_update_status_chip()
+
+
+## Stop the game but keep the overlay, the last frame and the log on screen -
+## debugging continues in place instead of bouncing back to the editor.
+func _stop_game() -> void:
+	if _runner != null and _runner.is_active():
+		_runner.stop()
+		_log_add(LogModel.INFO, "stopped · last frame kept")
 	_update_buttons()
 	_update_status_chip()
 
@@ -540,6 +621,15 @@ func _step_frame() -> void:
 		_update_hud()
 
 
+func _on_auto_toggled(on: bool) -> void:
+	if _runner == null:
+		return
+	_runner.hot_reload_enabled = on
+	_runner.manual_reload = not on
+	_auto_button.text = "Auto" if on else "Manual"
+	_hot_label.text = "auto reload" if on else "manual reload"
+
+
 func _cycle_zoom() -> void:
 	_zoom_index = (_zoom_index + 1) % ZOOM_STEPS.size()
 	_canvas.fixed_scale = ZOOM_STEPS[_zoom_index]
@@ -554,15 +644,6 @@ func _zoom_label() -> String:
 	return "auto" if step == 0 else "%dx" % step
 
 
-func _on_auto_toggled(on: bool) -> void:
-	if _runner == null:
-		return
-	_runner.hot_reload_enabled = on
-	_runner.manual_reload = not on
-	_auto_button.text = "Auto ⟳" if on else "Manual ⟳"
-	_hot_label.text = "watching scripts" if on else "press Reload to apply"
-
-
 # --------------------------------------------------------------------------
 # App signals
 # --------------------------------------------------------------------------
@@ -572,11 +653,11 @@ func _on_run_requested() -> void:
 
 
 func _on_stop_requested() -> void:
-	_close_preview()
+	_stop_game()
 
 
 func _on_lua_output(text: String) -> void:
-	_append_console(_escape_bbcode(text.strip_edges()))
+	_log_add(LogModel.OUT, text.strip_edges())
 
 
 func _on_project_changed() -> void:
@@ -614,30 +695,23 @@ func _on_error_reported(message: String, line: int) -> void:
 		_canvas.placeholder_text = "LUA RUNTIME OFFLINE"
 		_canvas.placeholder_hint = "The preview lights up when the Lua runtime is installed."
 		_canvas.queue_redraw()
-		_append_console("[color=#ffc857]OFF[/color] %s" % _escape_bbcode(message))
-		_status_chip.text = "OFFLINE"
-		_status_chip.add_theme_color_override("font_color", ThemeFactory.AMBER)
+		_log_add(LogModel.WARN, message, "The preview UI keeps working without the runtime.")
+		_set_status("OFFLINE", ThemeFactory.AMBER)
 		_set_run_error(false)
-		_perf_note.text = "offline · UI still live"
 		return
-
-	var where := ""
-	if line > 0:
-		var script_name: String = _runner.current_script
-		if script_name == "":
-			script_name = _runner.entry_name
-		where = "%s:%d: " % [script_name, line]
-	_append_console("[color=#ff5c5c]ERR[/color] %s%s" % [where, _escape_bbcode(message)])
-	_status_chip.text = "ERROR"
-	_status_chip.add_theme_color_override("font_color", ThemeFactory.RED)
+	var script_name: String = _runner.current_script
+	if script_name == "":
+		script_name = _runner.entry_name
+	_log_add(LogModel.ERROR, message, "Press B or Jump to open this line.", script_name, line)
+	_set_status("ERROR", ThemeFactory.RED)
 	_set_run_error(true)
-	_perf_note.text = "error · editor stays responsive"
+	_jump_to(script_name, line)
 
 
 func _on_reloaded(elapsed_ms: int, reason: String) -> void:
 	_hot_label.text = "reloaded in %d ms" % elapsed_ms
 	_accum = 0.0
-	_append_console("[color=#20e3b2]RELOAD[/color] %d ms (%s)" % [elapsed_ms, reason])
+	_log_add(LogModel.INFO, "reloaded in %d ms (%s)" % [elapsed_ms, reason])
 	_update_hud()
 
 
@@ -669,10 +743,10 @@ func _update_hud() -> void:
 		return
 	var st: Dictionary = _runner.stats()
 	_set_hud("fps", "%d" % int(round(float(st.get("fps", 0.0)))))
-	_set_hud("frame", "%.1f ms" % float(st.get("frame_ms", 0.0)))
+	_set_hud("frame", "%.1fms" % float(st.get("frame_ms", 0.0)))
 	var lua_ms := float(st.get("lua_ms", 0.0))
-	_set_hud("lua", "%.2f ms" % lua_ms)
-	_set_hud("mem", "%d KB" % int(st.get("memory_kb", 0)))
+	_set_hud("lua", "%.2fms" % lua_ms)
+	_set_hud("mem", "%dKB" % int(st.get("memory_kb", 0)))
 	_set_hud("view", _viewport_text())
 	var factor: int = _canvas.scale_factor() if _canvas != null else 1
 	var zoom_mode := " auto" if _canvas != null and _canvas.fixed_scale == 0 else ""
@@ -685,8 +759,6 @@ func _update_hud() -> void:
 		elif lua_ms > 8.0:
 			color = ThemeFactory.AMBER
 		(_hud_labels["lua"] as Label).add_theme_color_override("font_color", color)
-	if _runner.is_running() and _perf_note.text.begins_with("idle"):
-		_perf_note.text = "live · 60 fps cap"
 
 
 func _set_hud(id: String, text: String) -> void:
@@ -698,36 +770,44 @@ func _update_buttons() -> void:
 	if _runner == null or _run_button == null:
 		return
 	var active: bool = _runner.is_active()
-	var running: bool = _runner.is_running()
 	var paused: bool = _runner.is_paused()
-	_run_button.disabled = running
+	_run_button.disabled = active
+	_restart_button.disabled = not active
 	_stop_button.disabled = not active
 	_pause_button.disabled = not active or _runner.has_error()
 	_pause_button.text = "Resume" if paused else "Pause"
 	_step_button.disabled = not paused
 	_reload_button.disabled = not active
+	_jump_button.disabled = _log == null or not _log.has_error()
 
 
 func _update_status_chip() -> void:
 	if _status_chip == null or _runner == null:
 		return
 	if _runner.offline:
-		_status_chip.text = "OFFLINE"
-		_status_chip.add_theme_color_override("font_color", ThemeFactory.AMBER)
+		_set_status("OFFLINE", ThemeFactory.AMBER)
 		return
 	match _runner.state:
 		Runner.STATE_RUNNING:
-			_status_chip.text = "RUNNING"
-			_status_chip.add_theme_color_override("font_color", ThemeFactory.MINT)
+			_set_status("RUNNING", ThemeFactory.MINT)
 		Runner.STATE_PAUSED:
-			_status_chip.text = "PAUSED"
-			_status_chip.add_theme_color_override("font_color", ThemeFactory.AMBER)
+			_set_status("PAUSED", ThemeFactory.AMBER)
 		Runner.STATE_ERROR:
-			_status_chip.text = "ERROR"
-			_status_chip.add_theme_color_override("font_color", ThemeFactory.RED)
+			_set_status("ERROR", ThemeFactory.RED)
 		_:
-			_status_chip.text = "READY"
-			_status_chip.add_theme_color_override("font_color", ThemeFactory.TEXT_DIM)
+			_set_status("READY", Style.TEXT_LO)
+
+
+## One status chip + the 3px state strip: the state is readable from a couch.
+func _set_status(text: String, color: Color) -> void:
+	_status_chip.text = text
+	_status_chip.add_theme_color_override("font_color", color)
+	_status_dot.color = color
+	_status_panel.add_theme_stylebox_override("panel",
+			_box(Color(color.r, color.g, color.b, 0.16), 8,
+					Color(color.r, color.g, color.b, 0.7), 1, 10, 4))
+	if _state_strip != null:
+		_state_strip.color = color
 
 
 func _set_run_error(on: bool) -> void:
@@ -763,128 +843,226 @@ func _on_hot_timer_timeout() -> void:
 
 
 # --------------------------------------------------------------------------
-# Console
+# Log + source
 # --------------------------------------------------------------------------
 
-func _append_console(bbcode: String) -> void:
-	_console_entries.append(bbcode)
-	while _console_entries.size() > CONSOLE_MAX_LINES:
-		_console_entries.pop_front()
-	_render_console()
+func _log_add(severity: String, text: String, detail := "",
+		script_name := "", line := 0) -> Dictionary:
+	if _log == null:
+		return {}
+	var entry: Dictionary = _log.add(severity, text, detail, script_name, line)
+	_refresh_log_list()
+	return entry
 
 
-func _console_clear() -> void:
-	_console_entries.clear()
-	_render_console()
-
-
-func _render_console() -> void:
-	if _console == null:
+func _refresh_log_list() -> void:
+	if _log_list == null or _log == null:
 		return
-	var lines := PackedStringArray()
-	for i in _console_entries.size():
-		lines.append("[color=#5b657f]%03d[/color]  %s" % [i + 1, _console_entries[i]])
-	_console.clear()
-	_console.append_text("\n".join(lines))
-	if _console_meta != null:
-		_console_meta.text = "%d line(s)" % _console_entries.size()
+	_log_list.clear()
+	for i in _log.entries.size():
+		var e: Dictionary = _log.entries[i]
+		var first := String(e.text).split("\n")[0]
+		_log_list.add_item("%s  %s" % [LogModel.severity_tag(String(e.severity)), first])
+		_log_list.set_item_custom_fg_color(i, LogModel.severity_color(String(e.severity)))
+	var count := _log_list.item_count
+	if count > 0:
+		# Console behaviour: follow the newest line.
+		_log_list.select(count - 1)
+		_on_log_selected(count - 1)
+	if _log_meta != null:
+		_log_meta.text = "%d lines · %d errors" % [_log.count(), _log.count_of(LogModel.ERROR)]
 
 
-func _escape_bbcode(text: String) -> String:
+func _on_log_selected(index: int) -> void:
+	var e: Dictionary = _log.entry_at(index)
+	if e.is_empty() or _detail == null:
+		return
+	var severity := String(e.severity)
+	var color := LogModel.severity_color(severity).to_html(false)
+	var where := ""
+	if String(e.script) != "":
+		where = "  [color=#8d97b0]%s:%d[/color]" % [String(e.script), int(e.line)]
+	var text := "[color=#%s]%s[/color]  %s%s" % [
+		color, LogModel.severity_label(severity), _escape(String(e.text)), where]
+	if String(e.detail) != "":
+		text += "\n[color=#aab6cf]%s[/color]" % _escape(String(e.detail))
+	_detail.clear()
+	_detail.append_text(text)
+
+
+func _on_log_activated(index: int) -> void:
+	var e: Dictionary = _log.entry_at(index)
+	if e.is_empty():
+		return
+	if String(e.script) != "":
+		_jump_to(String(e.script), int(e.line))
+	else:
+		_on_log_selected(index)
+
+
+## Jump to the newest error (or the selected entry when it has a source).
+func _on_jump_pressed() -> void:
+	var target := _selected_log_entry()
+	if target.is_empty() or String(target.get("script", "")) == "":
+		target = _log.last_error()
+	if target.is_empty():
+		return
+	if String(target.get("script", "")) == "":
+		_on_log_selected(_log.entries.find(target))
+		return
+	_jump_to(String(target.script), int(target.line))
+
+
+func _selected_log_entry() -> Dictionary:
+	if _log_list == null:
+		return {}
+	var sel := _log_list.get_selected_items()
+	if sel.size() == 0:
+		return {}
+	return _log.entry_at(int(sel[0]))
+
+
+## Open the source pane on a script line and highlight it.
+func _jump_to(script_name: String, line: int) -> void:
+	if script_name == "":
+		return
+	_last_source = script_name
+	_last_line = line
+	_drawer_open = true
+	_apply_layout()
+	if _source_path != null:
+		_source_path.text = "%s:%d" % [script_name, line]
+	_render_source(script_name, line)
+
+
+func _render_source(script_name: String, line: int) -> void:
+	if _source_view == null:
+		return
+	_source_view.clear()
+	if App.project == null:
+		return
+	var ctx: Array = LogModel.source_context(App.project.scripts, script_name, line, 9)
+	if ctx.is_empty():
+		_source_view.append_text("[color=#8d97b0](no source for %s)[/color]" % script_name)
+		return
+	var out := PackedStringArray()
+	for e in ctx:
+		var n := int(e.number)
+		var text := _escape(String(e.text))
+		if bool(e.is_error):
+			out.append("[bgcolor=#3a1620][color=#ff9a9a]> %3d  %s[/color][/bgcolor]" % [n, text])
+		elif bool(e.is_blank):
+			out.append("[color=#5e6980]%3d[/color]" % n)
+		else:
+			out.append("[color=#7d89a3]%3d[/color]  [color=#cdd5e6]%s[/color]" % [n, text])
+	_source_view.append_text("\n".join(out))
+
+
+func _escape(text: String) -> String:
 	return text.replace("[", "[lb]")
 
 
 # --------------------------------------------------------------------------
-# Fullscreen
+# Chrome state
 # --------------------------------------------------------------------------
-
-func _toggle_fullscreen() -> void:
-	_set_fullscreen(not _fullscreen)
-
-
-func _set_fullscreen(on: bool) -> void:
-	if on == _fullscreen:
-		return
-	_fullscreen = on
-	_apply_fullscreen()
-	if on:
-		var focused := get_viewport().gui_get_focus_owner()
-		if focused != null:
-			focused.release_focus()
-	elif visible:
-		_run_button.grab_focus()
-
-
-func _apply_fullscreen() -> void:
-	var on := _fullscreen
-	if _header != null:
-		_header.visible = not on
-	if _side != null:
-		_side.visible = not on
-	if _footer != null:
-		_footer.visible = not on
-	if _caption != null:
-		_caption.visible = not on
-	if _full_hint != null:
-		_full_hint.visible = on
-	if _full_button != null:
-		_full_button.text = "Window" if on else "Full"
-	if _panel_margin != null:
-		if on:
-			for side_name in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-				_panel_margin.add_theme_constant_override(side_name, 0)
-		else:
-			_apply_margins()
-	if _panel != null:
-		if on:
-			_panel.add_theme_stylebox_override("panel",
-					_box(Color(0, 0, 0, 0), 0, Color(0, 0, 0, 0), 0, 0, 0))
-		else:
-			_panel.add_theme_stylebox_override("panel",
-					_box(ThemeFactory.PANEL, 16, ThemeFactory.LINE, 1, 18, 16))
-	if _game_frame != null:
-		_game_frame.add_theme_stylebox_override("panel",
-				_neon_box(0, 0) if on else _neon_box(2, 12))
-	_update_caption()
-
-
-# --------------------------------------------------------------------------
-# Visibility & input
-# --------------------------------------------------------------------------
-
 
 func _show_overlay() -> void:
 	if not visible:
 		visible = true
 	_accum = 0.0
 	_hud_timer = 0.0
-	if _run_button != null and not _run_button.disabled:
+	_apply_layout()
+	if _log_list != null and _log_list.item_count > 0:
+		_log_list.grab_focus()
+	elif _run_button != null:
 		_run_button.grab_focus()
 
 
 func _hide_overlay() -> void:
-	if _fullscreen:
-		_fullscreen = false
-		_apply_fullscreen()
+	_cinema = false
+	_apply_layout()
 	visible = false
 	var focused := get_viewport().gui_get_focus_owner()
 	if focused != null and is_ancestor_of(focused):
 		focused.release_focus()
 
 
+func _toggle_drawer() -> void:
+	_drawer_open = not _drawer_open
+	_apply_layout()
+
+
+func _toggle_cinema() -> void:
+	_set_cinema(not _cinema)
+
+
+func _set_cinema(on: bool) -> void:
+	_cinema = on
+	_apply_layout()
+	if not on and _run_button != null:
+		_run_button.grab_focus()
+
+
+func _apply_layout() -> void:
+	if _drawer != null:
+		_drawer.visible = _drawer_open and not _cinema
+	if _top_bar != null:
+		_top_bar.visible = not _cinema
+	if _bottom_bar != null:
+		_bottom_bar.visible = not _cinema
+	if _state_strip != null:
+		_state_strip.visible = not _cinema
+	if _full_hint != null:
+		_full_hint.visible = _cinema
+	if _full_button != null:
+		_full_button.text = "Exit" if _cinema else "Full"
+	if _log_button != null:
+		_log_button.text = "Hide Log" if _drawer_open else "Log"
+
+
+# --------------------------------------------------------------------------
+# Input
+# --------------------------------------------------------------------------
+
+## Face-button actions run before GUI focus so the hint bar is always true:
+## B jumps to the error, Start pauses, Y/X run/stop, A backs out, L logs.
+func _input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if event is InputEventJoypadButton and event.pressed:
+		var button := (event as InputEventJoypadButton).button_index
+		match button:
+			JOY_BUTTON_B:
+				_on_jump_pressed()
+				get_viewport().set_input_as_handled()
+			JOY_BUTTON_START:
+				_toggle_pause()
+				get_viewport().set_input_as_handled()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
 		return
-	if event.is_action_pressed(&"btn_stop") or event.is_action_pressed(&"ui_cancel") \
-			or event.is_action_pressed(&"btn_cancel"):
-		if _fullscreen:
-			_set_fullscreen(false)
+	if event.is_action_pressed(&"ui_cancel") or event.is_action_pressed(&"btn_cancel"):
+		if _cinema:
+			_set_cinema(false)
 		else:
 			_close_preview()
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed(&"btn_run"):
 		_start_preview()
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed(&"btn_stop"):
+		_stop_game()
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed(&"tab_prev"):
+		if _cinema:
+			_set_cinema(false)
+		else:
+			_toggle_drawer()
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -899,11 +1077,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_R:
 				_reload()
 				get_viewport().set_input_as_handled()
-			KEY_F11:
-				_toggle_fullscreen()
-				get_viewport().set_input_as_handled()
 			KEY_Z:
 				_cycle_zoom()
+				get_viewport().set_input_as_handled()
+			KEY_L:
+				_toggle_drawer()
+				get_viewport().set_input_as_handled()
+			KEY_J:
+				_on_jump_pressed()
+				get_viewport().set_input_as_handled()
+			KEY_F11:
+				_toggle_cinema()
 				get_viewport().set_input_as_handled()
 
 
@@ -923,11 +1107,4 @@ func _box(bg: Color, radius := 10, border := Color.TRANSPARENT, border_w := 0,
 	s.content_margin_top = pad_v
 	s.content_margin_bottom = pad_v
 	s.anti_aliasing = true
-	return s
-
-
-func _neon_box(border := 2, margin := 12) -> StyleBoxFlat:
-	var s := _box(Color("#04060c"), 12, ThemeFactory.MINT, border, margin, margin)
-	s.shadow_color = Color(ThemeFactory.MINT, 0.22)
-	s.shadow_size = 16
 	return s

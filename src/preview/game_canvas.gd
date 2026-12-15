@@ -53,6 +53,12 @@ func _draw() -> void:
 
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
+	# Neon frame around the scaled screen (drawn outside the game transform
+	# so the border keeps a crisp physical width at every zoom).
+	var screen := Rect2(origin, LOGICAL_SIZE * float(factor))
+	draw_rect(screen.grow(2.0), Color(ThemeFactory.MINT, 0.20), false, 6.0)
+	draw_rect(screen.grow(1.0), ThemeFactory.MINT, false, 2.0)
+
 
 # --------------------------------------------------------------------------
 # Command replay

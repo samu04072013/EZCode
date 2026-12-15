@@ -9,6 +9,8 @@ const DrawBuffer := preload("res://src/preview/draw_buffer.gd")
 const GameAPI := preload("res://src/preview/game_api.gd")
 const GraphCompiler := preload("res://src/preview/graph_compiler.gd")
 const CanvasNode := preload("res://src/preview/game_canvas.gd")
+const LogModel := preload("res://src/preview/log_model.gd")
+const Style := preload("res://src/preview/preview_style.gd")
 
 
 ## Minimal LuaHost stand-in that records the calls the runner makes.
@@ -368,3 +370,76 @@ func test_canvas_integer_scaling_and_zoom() -> void:
 	canvas.fixed_scale = 4
 	assert_eq(canvas.scale_factor(), 4, "explicit 4x zoom wins over auto-fit")
 	canvas.free()
+
+
+# --------------------------------------------------------------------------
+# Log model (severity colors, cap, source context for jump-to-error)
+# --------------------------------------------------------------------------
+
+func test_log_model_severities() -> void:
+	var log = LogModel.new()
+	log.add("info", "hello")
+	log.add("out", "printed")
+	log.add("warn", "careful")
+	log.add("error", "boom", "stack", "main.lua", 12)
+	assert_eq(log.count(), 4)
+	assert_eq(log.count_of("error"), 1)
+	assert_true(log.has_error())
+	assert_eq(String(log.last_error()["script"]), "main.lua")
+	assert_eq(int(log.last_error()["line"]), 12)
+	assert_ne(LogModel.severity_color("error"), LogModel.severity_color("info"))
+	assert_eq(LogModel.severity_tag("error"), "x")
+	assert_eq(LogModel.severity_label("warn"), "WARN")
+	log.clear()
+	assert_eq(log.count(), 0)
+	assert_false(log.has_error())
+
+
+func test_log_model_caps_entries() -> void:
+	var log = LogModel.new()
+	log.max_entries = 5
+	for i in 8:
+		log.add("out", "line %d" % i)
+	assert_eq(log.count(), 5)
+	assert_eq(String(log.entry_at(4)["text"]), "line 7")
+	assert_eq(String(log.entry_at(0)["text"]), "line 3", "oldest lines are dropped")
+
+
+func test_source_context_window() -> void:
+	var scripts := {"main.lua": "line1\nline2\nline3\nline4\nline5\nline6"}
+	var ctx: Array = LogModel.source_context(scripts, "main.lua", 3, 1)
+	assert_eq(ctx.size(), 3)
+	assert_eq(int(ctx[0]["number"]), 2)
+	assert_eq(int(ctx[1]["number"]), 3)
+	assert_true(bool(ctx[1]["is_error"]))
+	assert_false(bool(ctx[0]["is_error"]))
+	var head: Array = LogModel.source_context(scripts, "main.lua", 1, 2)
+	assert_eq(int(head[0]["number"]), 1, "window clamps at the start")
+	assert_eq(head.size(), 3)
+	var tail: Array = LogModel.source_context(scripts, "main.lua", 6, 2)
+	assert_eq(int(tail[tail.size() - 1]["number"]), 6, "window clamps at the end")
+	assert_eq(LogModel.source_context(scripts, "nope.lua", 2).size(), 0)
+	var top: Array = LogModel.source_context(scripts, "main.lua", 0, 1)
+	assert_eq(int(top[0]["number"]), 1)
+	assert_false(bool(top[0]["is_error"]))
+
+
+# --------------------------------------------------------------------------
+# Readability budget (TV distance, 720p)
+# --------------------------------------------------------------------------
+
+func test_preview_text_contrast_budget() -> void:
+	# Worst case: the translucent bar over a pure-white game frame.
+	var worst_bar: Color = Style.bar_bg_over(Color.WHITE)
+	assert_gt(Style.contrast_ratio(Style.TEXT_HI, worst_bar), 7.0, "HUD values")
+	assert_gt(Style.contrast_ratio(Style.TEXT_MID, worst_bar), 4.5, "hint bar")
+	assert_gt(Style.contrast_ratio(Style.TEXT_LO, worst_bar), 4.5, "HUD keys")
+	# Log list on the console background.
+	assert_gt(Style.contrast_ratio(LogModel.severity_color("info"), Style.CONSOLE_BG), 7.0)
+	assert_gt(Style.contrast_ratio(LogModel.severity_color("out"), Style.CONSOLE_BG), 7.0)
+	assert_gt(Style.contrast_ratio(LogModel.severity_color("warn"), Style.CONSOLE_BG), 4.5)
+	assert_gt(Style.contrast_ratio(LogModel.severity_color("error"), Style.CONSOLE_BG), 4.5)
+	# Source pane on the drawer background.
+	assert_gt(Style.contrast_ratio(Style.SOURCE_TEXT, Style.DRAWER_BG), 7.0)
+	assert_gt(Style.contrast_ratio(Style.LINE_NUMBER, Style.DRAWER_BG), 4.5)
+	assert_gt(Style.contrast_ratio(Style.TEXT_MID, Style.DRAWER_BG), 4.5)

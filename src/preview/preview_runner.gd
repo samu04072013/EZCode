@@ -325,6 +325,10 @@ func _on_runtime_error(message: String, line: int) -> void:
 
 
 func _fail(message: String, line: int) -> void:
+	# A runtime error surfaces both through run_source()'s result and the
+	# LuaHost.runtime_error signal - report it once.
+	if state == STATE_ERROR and last_error == message and last_error_line == line:
+		return
 	last_error = message
 	last_error_line = line
 	_set_state(STATE_ERROR)
