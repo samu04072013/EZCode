@@ -23,7 +23,7 @@
   .updated { color:var(--dim); font:12px ui-monospace, monospace; }
   .bar { height:10px; background:#0c1220; border:1px solid var(--line); border-radius:999px;
     margin:26px 0 8px; overflow:hidden; }
-  .bar > i { display:block; height:100%; width:60%; border-radius:999px;
+  .bar > i { display:block; height:100%; width:65%; border-radius:999px;
     background:linear-gradient(90deg, var(--mint), var(--cyan)); }
   .barlabel { display:flex; justify-content:space-between; color:var(--dim); font:12px ui-monospace, monospace; }
   h2 { font-size:13px; letter-spacing:2px; text-transform:uppercase; color:var(--dim); margin:44px 0 14px; }
@@ -62,13 +62,13 @@
       <div class="sub">On-console game studio · Godot + Lua · built for Switch-class hardware</div>
     </div>
     <div style="display:flex;align-items:center;gap:14px">
-      <span class="updated">updated 2026-12-15 18:40</span>
+      <span class="updated">updated 2026-12-15 19:00</span>
       <span class="phase">Builders landing</span>
     </div>
   </header>
 
   <div class="bar"><i></i></div>
-  <div class="barlabel"><span>overall progress</span><span>60%</span></div>
+  <div class="barlabel"><span>overall progress</span><span>65%</span></div>
 
   <h2>Pieces</h2>
   <div class="pieces">
@@ -78,11 +78,11 @@
       <div class="pname">Shell &amp; layout</div>
       <div class="pnote">Round 1 delivered (149 tests green). Blind round deferred until the content views land.</div>
     </div>
-    <div class="piece" style="--c:#a78bfa">
+    <div class="piece" style="--c:#20e3b2">
       <div class="prow"><span class="pid">P2</span>
-        <span class="pstate">critique</span><span class="rnd">R1</span></div>
+        <span class="pstate">won</span><span class="rnd">R1</span></div>
       <div class="pname">Lua code editor</div>
-      <div class="pnote">Delivered: highlighter, autocomplete, inline help, virtual keyboard, REPL. Blind critic running.</div>
+      <div class="pnote">Won blind round 1 against the SmileBASIC software-keyboard editor and PICO-8 console.</div>
     </div>
     <div class="piece" style="--c:#ff8f5d">
       <div class="prow"><span class="pid">P3</span>
@@ -127,7 +127,7 @@
     </div></div>
 
   <h2>Timeline</h2>
-  <ul class="events"><li><span class="etime">18:40</span><span>P6 sent back for round 2: the running game was not legible in the blind capture; critic called it a settings dashboard.</span></li><li><span class="etime">18:00</span><span>P7 runtime wins its blind round (A picked as ours): fast loop, hard instruction budget, sandbox and memory headroom beat the benchmark runtimes.</span></li><li><span class="etime">17:45</span><span>P2 and P6 delivered (157 tests green). Three blind critics now running in parallel: code editor, edit-run loop, Lua runtime.</span></li><li><span class="etime">17:15</span><span>P4 completes: sprite editor wins its blind round (C picked as ours). Both asset tools now beat the real console tools blind.</span></li><li><span class="etime">17:00</span><span>P7 delivered: real embedded Lua 5.4 via GDExtension (sandbox, instruction budget, frame loop). 156 tests green.</span></li><li><span class="etime">16:40</span><span>P4b sound editor wins its blind round against PICO-8. P3 and P5 sent back for round 2 with the critic&#x27;s biggest gap.</span></li><li><span class="etime">16:10</span><span>P3 logic graph and P4b sound tracker delivered; blind critic rounds started for P3, P4b and P5.</span></li><li><span class="etime">15:05</span><span>P5 delivered: SD-card project store with atomic saves, browser UI and autosave; full suite green.</span></li><li><span class="etime">14:30</span><span>P1 shell delivered: command palette, focus ring, UI kit, 12 captures. Blind judging deferred until views exist.</span></li><li><span class="etime">14:05</span><span>Hardware target corrected to Switch 2: 1080p handheld, 1080p-4K TV. Capture harness now renders true 720p/1080p/4K output.</span></li><li><span class="etime">13:50</span><span>Live progress page opened in the browser; baselines captured for TV and handheld modes.</span></li><li><span class="etime">13:32</span><span>Blind judging pipeline written (tools/blind_set.py): images normalized, shuffled A/B/C, keys kept out of the critic&#x27;s folder.</span></li><li><span class="etime">13:30</span><span>8 builders fanned out: shell, code editor, graph, sprite, sound, save/load, preview, Lua runtime.</span></li><li><span class="etime">13:25</span><span>Contracts frozen (docs/CONTRACTS.md); overlay mount point added to the shell.</span></li><li><span class="etime">13:20</span><span>24 verified SmileBASIC 4 / PICO-8 screenshots and animations landed in reference/ with SOURCES.md + NOTES.md.</span></li><li><span class="etime">13:03</span><span>Reference researcher fanned out for real SmileBASIC 4 / PICO-8 footage.</span></li><li><span class="etime">13:02</span><span>Foundation written: project skeleton, shared data model, theme, shell, test + capture harness.</span></li><li><span class="etime">13:00</span><span>Environment verified: Godot 4.7.2, Lua 5.4 + headers, GPU display, 16 cores, network.</span></li></ul>
+  <ul class="events"><li><span class="etime">19:00</span><span>P2 code editor wins its blind round (A picked as ours): controller keyboard + Lua-aware editing beat the benchmarks.</span></li><li><span class="etime">18:40</span><span>P6 sent back for round 2: the running game was not legible in the blind capture; critic called it a settings dashboard.</span></li><li><span class="etime">18:00</span><span>P7 runtime wins its blind round (A picked as ours): fast loop, hard instruction budget, sandbox and memory headroom beat the benchmark runtimes.</span></li><li><span class="etime">17:45</span><span>P2 and P6 delivered (157 tests green). Three blind critics now running in parallel: code editor, edit-run loop, Lua runtime.</span></li><li><span class="etime">17:15</span><span>P4 completes: sprite editor wins its blind round (C picked as ours). Both asset tools now beat the real console tools blind.</span></li><li><span class="etime">17:00</span><span>P7 delivered: real embedded Lua 5.4 via GDExtension (sandbox, instruction budget, frame loop). 156 tests green.</span></li><li><span class="etime">16:40</span><span>P4b sound editor wins its blind round against PICO-8. P3 and P5 sent back for round 2 with the critic&#x27;s biggest gap.</span></li><li><span class="etime">16:10</span><span>P3 logic graph and P4b sound tracker delivered; blind critic rounds started for P3, P4b and P5.</span></li><li><span class="etime">15:05</span><span>P5 delivered: SD-card project store with atomic saves, browser UI and autosave; full suite green.</span></li><li><span class="etime">14:30</span><span>P1 shell delivered: command palette, focus ring, UI kit, 12 captures. Blind judging deferred until views exist.</span></li><li><span class="etime">14:05</span><span>Hardware target corrected to Switch 2: 1080p handheld, 1080p-4K TV. Capture harness now renders true 720p/1080p/4K output.</span></li><li><span class="etime">13:50</span><span>Live progress page opened in the browser; baselines captured for TV and handheld modes.</span></li><li><span class="etime">13:32</span><span>Blind judging pipeline written (tools/blind_set.py): images normalized, shuffled A/B/C, keys kept out of the critic&#x27;s folder.</span></li><li><span class="etime">13:30</span><span>8 builders fanned out: shell, code editor, graph, sprite, sound, save/load, preview, Lua runtime.</span></li><li><span class="etime">13:25</span><span>Contracts frozen (docs/CONTRACTS.md); overlay mount point added to the shell.</span></li><li><span class="etime">13:20</span><span>24 verified SmileBASIC 4 / PICO-8 screenshots and animations landed in reference/ with SOURCES.md + NOTES.md.</span></li><li><span class="etime">13:03</span><span>Reference researcher fanned out for real SmileBASIC 4 / PICO-8 footage.</span></li><li><span class="etime">13:02</span><span>Foundation written: project skeleton, shared data model, theme, shell, test + capture harness.</span></li><li><span class="etime">13:00</span><span>Environment verified: Godot 4.7.2, Lua 5.4 + headers, GPU display, 16 cores, network.</span></li></ul>
 
   <section><h2>Screens</h2><div class="gallery">
     <figure class="shot">

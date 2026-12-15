@@ -1,9 +1,9 @@
 {
   "title": "EZCode",
   "subtitle": "On-console game studio \u00b7 Godot + Lua \u00b7 built for Switch-class hardware",
-  "updated": "2026-12-15 18:40",
+  "updated": "2026-12-15 19:00",
   "phase": "Builders landing",
-  "overall_pct": 60,
+  "overall_pct": 65,
   "benchmarks": [
     {
       "name": "SmileBASIC 4",
@@ -27,9 +27,9 @@
     {
       "id": "P2",
       "name": "Lua code editor",
-      "state": "critique",
+      "state": "won",
       "round": 1,
-      "note": "Delivered: highlighter, autocomplete, inline help, virtual keyboard, REPL. Blind critic running."
+      "note": "Won blind round 1 against the SmileBASIC software-keyboard editor and PICO-8 console."
     },
     {
       "id": "P3",
@@ -139,6 +139,10 @@
     {
       "time": "18:40",
       "text": "P6 sent back for round 2: the running game was not legible in the blind capture; critic called it a settings dashboard."
+    },
+    {
+      "time": "19:00",
+      "text": "P2 code editor wins its blind round (A picked as ours): controller keyboard + Lua-aware editing beat the benchmarks."
     }
   ],
   "gallery": [
