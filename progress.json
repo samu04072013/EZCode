@@ -1,9 +1,9 @@
 {
   "title": "EZCode",
   "subtitle": "On-console game studio \u00b7 Godot + Lua \u00b7 controller-first",
-  "updated": "2026-12-16 00:05",
+  "updated": "2026-12-16 00:40",
   "phase": "Wrap-up",
-  "overall_pct": 92,
+  "overall_pct": 90,
   "benchmarks": [
     {
       "name": "SmileBASIC 4",
@@ -65,6 +65,20 @@
       "state": "won",
       "round": 1,
       "note": "Runtime won blind round 1. Polish items recorded (budget meters, inline error line)."
+    },
+    {
+      "id": "P9",
+      "name": "Main menu + LAN lobby",
+      "state": "building",
+      "round": 1,
+      "note": "Trailer-style menu: Create, Online Play, Online Co-op, Online Levels, Settings. ENet lobby with live roster."
+    },
+    {
+      "id": "P10",
+      "name": "Online levels browser",
+      "state": "building",
+      "round": 1,
+      "note": "Local catalog browser with install/play/remove through the real project store."
     }
   ],
   "events": [
@@ -183,6 +197,10 @@
     {
       "time": "00:05",
       "text": "User refinement: input glyphs now follow connected devices (pad/keyboard) instead of a mode switch."
+    },
+    {
+      "time": "00:40",
+      "text": "New feature request: main menu with the trailer feature set (online play, online co-op, online levels). Two builders fanned out."
     }
   ],
   "gallery": [

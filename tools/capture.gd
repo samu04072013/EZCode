@@ -37,7 +37,15 @@ func _ready() -> void:
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	host.add_child(frame)
 
-	var shell: Node = preload("res://scenes/editor_shell.tscn").instantiate()
+	var shell: Node
+	if _args.has("scene"):
+		var scene_res: Resource = load(String(_args["scene"]))
+		if scene_res is PackedScene:
+			shell = (scene_res as PackedScene).instantiate()
+		else:
+			shell = preload("res://scenes/editor_shell.tscn").instantiate()
+	else:
+		shell = preload("res://scenes/editor_shell.tscn").instantiate()
 	frame.add_child(shell)
 
 	# Let layout, tweens and rendering settle.
