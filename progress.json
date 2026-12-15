@@ -1,9 +1,9 @@
 {
   "title": "EZCode",
   "subtitle": "On-console game studio \u00b7 Godot + Lua \u00b7 built for Switch-class hardware",
-  "updated": "2026-12-15 20:15",
+  "updated": "2026-12-15 20:40",
   "phase": "Builders landing",
-  "overall_pct": 80,
+  "overall_pct": 82,
   "benchmarks": [
     {
       "name": "SmileBASIC 4",
@@ -21,8 +21,8 @@
       "id": "P1",
       "name": "Shell & layout",
       "state": "revising",
-      "round": 2,
-      "note": "Round 1 lost to PICO-8 SPLORE. Round 2: unmistakable active tool, contextual hints, legibility."
+      "round": 3,
+      "note": "Round 2 lost on TV legibility. Round 3: couch-first type scale, fill dead space, unmistakable focus ring."
     },
     {
       "id": "P2",
@@ -155,6 +155,10 @@
     {
       "time": "20:15",
       "text": "P6 preview wins round 2 - the loop shell with game, log and source now beats the benchmarks blind."
+    },
+    {
+      "time": "20:40",
+      "text": "P1 round 2 lost (SPLORE again). Round 3 targets the repeated complaint: tiny type and dead space at 720p."
     }
   ],
   "gallery": [
