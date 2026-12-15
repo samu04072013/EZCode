@@ -1,9 +1,9 @@
 {
   "title": "EZCode",
   "subtitle": "On-console game studio \u00b7 Godot + Lua \u00b7 built for Switch-class hardware",
-  "updated": "2026-12-15 17:15",
+  "updated": "2026-12-15 17:45",
   "phase": "Builders landing",
-  "overall_pct": 42,
+  "overall_pct": 50,
   "benchmarks": [
     {
       "name": "SmileBASIC 4",
@@ -27,9 +27,9 @@
     {
       "id": "P2",
       "name": "Lua code editor",
-      "state": "building",
+      "state": "critique",
       "round": 1,
-      "note": "Highlighting, autocomplete, virtual keyboard, immediate mode"
+      "note": "Delivered: highlighter, autocomplete, inline help, virtual keyboard, REPL. Blind critic running."
     },
     {
       "id": "P3",
@@ -55,16 +55,16 @@
     {
       "id": "P6",
       "name": "Preview & hot reload",
-      "state": "building",
+      "state": "critique",
       "round": 1,
-      "note": "Game viewport, perf HUD, hot reload, error console"
+      "note": "Delivered: preview overlay, integer scaling at 720p-4K, perf HUD, hot reload, error console. Blind critic running."
     },
     {
       "id": "P7",
       "name": "Lua runtime & perf",
       "state": "critique",
       "round": 1,
-      "note": "Native Lua 5.4 VM builds and loads; 110M instr/s, 3.4 ms per 10k-particle frame. Blind round after P6 preview lands."
+      "note": "Native Lua VM delivered. Blind runtime round running with benchmark appendix."
     }
   ],
   "events": [
@@ -127,6 +127,10 @@
     {
       "time": "17:15",
       "text": "P4 completes: sprite editor wins its blind round (C picked as ours). Both asset tools now beat the real console tools blind."
+    },
+    {
+      "time": "17:45",
+      "text": "P2 and P6 delivered (157 tests green). Three blind critics now running in parallel: code editor, edit-run loop, Lua runtime."
     }
   ],
   "gallery": [
