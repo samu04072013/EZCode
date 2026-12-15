@@ -1,9 +1,9 @@
 {
   "title": "EZCode",
   "subtitle": "On-console game studio \u00b7 Godot + Lua \u00b7 controller-first",
-  "updated": "2026-12-15 23:10",
+  "updated": "2026-12-15 23:30",
   "phase": "Wrap-up",
-  "overall_pct": 88,
+  "overall_pct": 92,
   "benchmarks": [
     {
       "name": "SmileBASIC 4",
@@ -20,9 +20,9 @@
     {
       "id": "P1",
       "name": "Shell & layout",
-      "state": "revising",
+      "state": "won",
       "round": 5,
-      "note": "User feedback: scale too big. Reverting to compact dashboard density (body ~15px) while keeping structure."
+      "note": "Per user feedback: compact dashboard density restored; settings menu + input glyphs added."
     },
     {
       "id": "P2",
@@ -175,6 +175,10 @@
     {
       "time": "23:10",
       "text": "Repo-wide cleanup: console-hardware branding and the SD-card abstraction removed; storage is now a plain projects directory. P1 is building the settings menu and input glyphs."
+    },
+    {
+      "time": "23:30",
+      "text": "Settings menu added (UI scale, layout, input mode, remappable actions) with live controller/keyboard glyphs that follow the bindings. Scale reset to the compact dashboard density."
     }
   ],
   "gallery": [
