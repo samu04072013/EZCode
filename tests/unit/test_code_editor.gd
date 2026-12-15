@@ -202,10 +202,43 @@ func test_vk_layers_wrap() -> void:
 	assert_eq(m.layer_name(), "123")
 	assert_eq(m.current_key(), "1")
 	m.switch_layer(-2)
-	assert_eq(m.layer_name(), "Lua")
+	assert_eq(m.layer_name(), "Snip")
 	assert_eq(m.layer_kind(), "snippets")
 	m.switch_layer(1)
 	assert_eq(m.layer_name(), "ABC")
+
+
+func test_vk_layers_order() -> void:
+	var m := VKModel.new()
+	assert_eq(m.layer_count(), 5)
+	var names := []
+	for i in m.layer_count():
+		m.set_layer(i)
+		names.append(m.layer_name())
+	assert_eq(names, ["ABC", "123", "#+=", "Lua", "Snip"])
+	m.set_layer(3)
+	assert_eq(m.layer_kind(), "text")
+	m.set_layer(4)
+	assert_eq(m.layer_kind(), "snippets")
+
+
+func test_vk_keyword_layer_types_keywords_and_operators() -> void:
+	var m := VKModel.new()
+	m.set_layer(3)
+	var k := m.find_key("if")
+	assert_true(k.x >= 0)
+	m.set_cursor(k.x, k.y)
+	var res := m.activate()
+	assert_eq(String(res["type"]), "text")
+	assert_eq(String(res["text"]), "if")
+	var op := m.find_key("==")
+	assert_true(op.x >= 0)
+	m.set_cursor(op.x, op.y)
+	assert_eq(String(m.activate()["text"]), "==")
+	var plus := m.find_key("+")
+	assert_true(plus.x >= 0)
+	m.set_cursor(plus.x, plus.y)
+	assert_eq(String(m.activate()["text"]), "+")
 
 
 func test_vk_shift_one_shot() -> void:
@@ -234,7 +267,7 @@ func test_vk_actions_and_snippets() -> void:
 	m.set_cursor(space.x, space.y)
 	assert_eq(String(m.activate()["action"]), "space")
 
-	m.set_layer(3)
+	m.set_layer(4)
 	var fn_key := m.find_key("function")
 	assert_true(fn_key.x >= 0)
 	m.set_cursor(fn_key.x, fn_key.y)

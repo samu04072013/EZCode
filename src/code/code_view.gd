@@ -70,6 +70,9 @@ func _ready() -> void:
 	match extra:
 		"keyboard":
 			_open_vk.call_deferred(_editor)
+		"keyboard_lua":
+			_open_vk.call_deferred(_editor)
+			_vk.show_layer.call_deferred(3)
 		"palette":
 			_open_palette.call_deferred()
 		"complete":
@@ -98,13 +101,13 @@ func _build() -> void:
 
 func _build_tab_bar() -> Control:
 	var panel := PanelContainer.new()
-	panel.theme_type_variation = "Raised"
+	panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 8)
 	margin.add_theme_constant_override("margin_right", 8)
-	margin.add_theme_constant_override("margin_top", 5)
-	margin.add_theme_constant_override("margin_bottom", 5)
+	margin.add_theme_constant_override("margin_top", 2)
+	margin.add_theme_constant_override("margin_bottom", 2)
 	panel.add_child(margin)
 
 	var row := HBoxContainer.new()
@@ -137,6 +140,7 @@ func _build_tab_bar() -> Control:
 func _build_editor_card() -> Control:
 	var card := PanelContainer.new()
 	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", _surface_style(ThemeFactory.BG_DEEP, ThemeFactory.LINE_SOFT))
 
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
@@ -150,7 +154,7 @@ func _build_editor_card() -> Control:
 	_file_label = Label.new()
 	_file_label.theme_type_variation = "Mono"
 	_file_label.add_theme_color_override("font_color", ThemeFactory.MINT)
-	_file_label.add_theme_font_size_override("font_size", 15)
+	_file_label.add_theme_font_size_override("font_size", 16)
 	_file_label.text = "main.lua"
 	header.add_child(_file_label)
 
@@ -185,6 +189,7 @@ func _build_editor_card() -> Control:
 	run_btn.text = "▶ Run"
 	run_btn.tooltip_text = "Run the project (Y)"
 	run_btn.pressed.connect(func() -> void: App.request_run())
+	_apply_focus(run_btn)
 	header.add_child(run_btn)
 
 	# Find bar ---------------------------------------------------------------
@@ -233,6 +238,10 @@ func _build_editor_card() -> Control:
 	_editor.custom_word_separators = " \t()[]{},;:+-*/%=<>~!&|^#@$\\\"'`"
 	_editor.text_changed.connect(_on_editor_text_changed)
 	_editor.caret_changed.connect(_on_caret_changed)
+	# Readable at TV distance: 20 px mono with a little breathing room.
+	_editor.add_theme_font_size_override("font_size", 20)
+	_editor.add_theme_constant_override("line_spacing", 4)
+	_editor.add_theme_stylebox_override("focus", _editor_focus_style())
 	v.add_child(_editor)
 
 	# Inline help strip ------------------------------------------------------
@@ -245,12 +254,12 @@ func _build_editor_card() -> Control:
 	_help_strip.add_child(hh)
 	_help_sig = Label.new()
 	_help_sig.theme_type_variation = "Mono"
-	_help_sig.add_theme_font_size_override("font_size", 14)
+	_help_sig.add_theme_font_size_override("font_size", 15)
 	_help_sig.add_theme_color_override("font_color", ThemeFactory.AMBER)
 	hh.add_child(_help_sig)
 	_help_line = Label.new()
 	_help_line.theme_type_variation = "Dim"
-	_help_line.add_theme_font_size_override("font_size", 13)
+	_help_line.add_theme_font_size_override("font_size", 14)
 	_help_line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_help_line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	hh.add_child(_help_line)
@@ -263,7 +272,7 @@ func _build_editor_card() -> Control:
 
 func _build_immediate() -> Control:
 	var panel := PanelContainer.new()
-	panel.theme_type_variation = "Raised"
+	panel.add_theme_stylebox_override("panel", _footer_style())
 	panel.size_flags_vertical = Control.SIZE_SHRINK_END
 
 	var v := VBoxContainer.new()
@@ -284,7 +293,7 @@ func _build_immediate() -> Control:
 	var hint := Label.new()
 	hint.text = "runs in the same Lua VM as the game"
 	hint.theme_type_variation = "Faint"
-	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_font_size_override("font_size", 13)
 	head.add_child(hint)
 
 	var spacer := Control.new()
@@ -314,6 +323,7 @@ func _build_immediate() -> Control:
 	_immediate_input = LineEdit.new()
 	_immediate_input.placeholder_text = "print(\"hello\")"
 	_immediate_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_immediate_input.add_theme_font_size_override("font_size", 16)
 	_immediate_input.text_submitted.connect(func(t: String) -> void: _run_immediate(t))
 	_immediate_input.gui_input.connect(_on_immediate_gui_input)
 	input_row.add_child(_immediate_input)
@@ -323,6 +333,7 @@ func _build_immediate() -> Control:
 	run.text = "Run"
 	run.tooltip_text = "Run the snippet"
 	run.pressed.connect(_submit_immediate)
+	_apply_focus(run)
 	input_row.add_child(run)
 	return panel
 
@@ -353,8 +364,8 @@ func _build_status() -> Control:
 func _status_label(text: String) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.theme_type_variation = "Faint"
-	l.add_theme_font_size_override("font_size", 12)
+	l.theme_type_variation = "Dim"
+	l.add_theme_font_size_override("font_size", 13)
 	return l
 
 
@@ -392,7 +403,7 @@ func _build_overlay() -> void:
 	_overlay_hint = Label.new()
 	_overlay_hint.text = "A choose · B close"
 	_overlay_hint.theme_type_variation = "Faint"
-	_overlay_hint.add_theme_font_size_override("font_size", 11)
+	_overlay_hint.add_theme_font_size_override("font_size", 12)
 	head.add_child(_overlay_hint)
 
 	_overlay_list = VBoxContainer.new()
@@ -402,7 +413,7 @@ func _build_overlay() -> void:
 
 func _build_prompt() -> void:
 	_prompt = PanelContainer.new()
-	_prompt.theme_type_variation = "Raised"
+	_prompt.add_theme_stylebox_override("panel", _surface_style(ThemeFactory.PANEL_3, ThemeFactory.LINE))
 	_prompt.visible = false
 	_prompt.z_index = 32
 	_prompt.custom_minimum_size = Vector2(460, 0)
@@ -428,16 +439,19 @@ func _build_prompt() -> void:
 	ok.theme_type_variation = "PrimaryButton"
 	ok.text = "OK"
 	ok.pressed.connect(_commit_prompt)
+	_apply_focus(ok)
 	row.add_child(ok)
 	var keys := Button.new()
 	keys.theme_type_variation = "GhostButton"
 	keys.text = "Keys"
 	keys.pressed.connect(func() -> void: _open_vk(_prompt_field, _commit_prompt))
+	_apply_focus(keys)
 	row.add_child(keys)
 	var cancel := Button.new()
 	cancel.theme_type_variation = "GhostButton"
 	cancel.text = "Cancel"
 	cancel.pressed.connect(_close_prompt)
+	_apply_focus(cancel)
 	row.add_child(cancel)
 
 
@@ -456,7 +470,63 @@ func _ghost_button(text: String, tooltip := "") -> Button:
 	b.text = text
 	b.tooltip_text = tooltip
 	b.focus_mode = Control.FOCUS_ALL
+	_apply_focus(b)
 	return b
+
+
+## One focus ring for every interactive control in the view: 2 px cyan.
+func _apply_focus(btn: Button) -> void:
+	btn.add_theme_stylebox_override("focus", _ring_style(2))
+
+
+func _ring_style(width: int) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.draw_center = false
+	s.set_corner_radius_all(9)
+	s.set_border_width_all(width)
+	s.border_color = ThemeFactory.CYAN
+	s.expand_margin_left = 1
+	s.expand_margin_right = 1
+	s.expand_margin_top = 1
+	s.expand_margin_bottom = 1
+	return s
+
+
+func _editor_focus_style() -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = ThemeFactory.BG_DEEP
+	s.set_corner_radius_all(10)
+	s.set_border_width_all(1)
+	s.border_color = ThemeFactory.CYAN
+	return s
+
+
+func _surface_style(bg: Color, border: Color) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.set_corner_radius_all(12)
+	s.set_border_width_all(1)
+	s.border_color = border
+	s.content_margin_left = 14
+	s.content_margin_right = 14
+	s.content_margin_top = 10
+	s.content_margin_bottom = 10
+	return s
+
+
+## Footer layer for the immediate REPL: one tone above the code surface,
+## separated by a single top rule instead of another full panel.
+func _footer_style() -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = ThemeFactory.PANEL
+	s.set_corner_radius_all(10)
+	s.border_width_top = 1
+	s.border_color = ThemeFactory.LINE_SOFT
+	s.content_margin_left = 12
+	s.content_margin_right = 12
+	s.content_margin_top = 8
+	s.content_margin_bottom = 8
+	return s
 
 
 # --------------------------------------------------------------------------
@@ -512,7 +582,9 @@ func _refresh_tabs() -> void:
 		b.text = _tab_text(String(name))
 		b.tooltip_text = String(name)
 		b.custom_minimum_size = Vector2(110, 0)
+		b.add_theme_font_size_override("font_size", 15)
 		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_apply_focus(b)
 		b.pressed.connect(func() -> void: _open_script(String(name)))
 		_tabs_row.add_child(b)
 		_tab_buttons[name] = b
@@ -822,21 +894,21 @@ func _rebuild_overlay_rows() -> void:
 		var chip := Label.new()
 		chip.text = String(meta["tag"])
 		chip.add_theme_color_override("font_color", meta["color"])
-		chip.add_theme_font_size_override("font_size", 11)
-		chip.custom_minimum_size = Vector2(36, 0)
+		chip.add_theme_font_size_override("font_size", 12)
+		chip.custom_minimum_size = Vector2(40, 0)
 		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		h.add_child(chip)
 
 		var label := Label.new()
 		label.text = String(entry.get("label", ""))
-		label.add_theme_font_size_override("font_size", 15)
+		label.add_theme_font_size_override("font_size", 16)
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		h.add_child(label)
 
 		var detail := Label.new()
 		detail.text = String(entry.get("detail", ""))
-		detail.theme_type_variation = "Faint"
-		detail.add_theme_font_size_override("font_size", 12)
+		detail.theme_type_variation = "Dim"
+		detail.add_theme_font_size_override("font_size", 13)
 		detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		detail.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1170,11 +1242,13 @@ func _update_vk_suggestions() -> void:
 	if _vk == null or _vk_target == null:
 		return
 	var words: Array = []
+	var context := ""
 	if _vk_target is CodeEdit:
 		var ce := _vk_target as CodeEdit
 		var line := ce.get_line(ce.get_caret_line())
 		var prefix := LuaSuggestions.prefix_at(line, ce.get_caret_column())
 		if prefix != "":
+			context = prefix
 			for e in LuaSuggestions.build(prefix, App.project.scripts, [], 8):
 				words.append(String(e["label"]))
 		else:
@@ -1183,9 +1257,10 @@ func _update_vk_suggestions() -> void:
 		var le := _vk_target as LineEdit
 		var prefix2 := LuaSuggestions.prefix_at(le.text, le.caret_column)
 		if prefix2 != "":
+			context = prefix2
 			for e in LuaSuggestions.build(prefix2, App.project.scripts, [], 8):
 				words.append(String(e["label"]))
-	_vk.set_suggestions(words)
+	_vk.set_suggestions(words, context)
 
 
 func _vk_insert_text(text: String) -> void:

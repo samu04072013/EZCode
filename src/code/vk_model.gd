@@ -5,9 +5,9 @@ extends RefCounted
 ## results the UI turns into typing.
 ##
 ## Keys are strings. Single/multi character keys are literal text;
-## "@name" keys are actions (shift, space, back, enter, tab). On the
-## "snippets" layer keys are snippet ids resolved through
-## LuaSuggestions.SNIPPETS.
+## "@name" keys are actions (shift, space, back, enter, tab). The "Lua"
+## layer holds contextual keywords/operators; on the "snippets" layer
+## keys are snippet ids resolved through LuaSuggestions.SNIPPETS.
 
 const ACTION_PREFIX := "@"
 
@@ -38,7 +38,15 @@ func _init() -> void:
 			["..", "...", "#", "@back"],
 			["@tab", "@space", "@enter"],
 		]},
-		{"name": "Lua", "kind": "snippets", "rows": [
+		{"name": "Lua", "kind": "text", "rows": [
+			["if", "then", "else", "elseif", "end"],
+			["for", "while", "do", "function", "local"],
+			["return", "nil", "true", "false", "and", "or", "not"],
+			["==", "~=", "<=", ">=", "..", "=", "+"],
+			["-", "*", "/", "%", "#", "(", ")", "{"],
+			["@tab", "@space", "@enter", "@back"],
+		]},
+		{"name": "Snip", "kind": "snippets", "rows": [
 			["function", "if"],
 			["for", "while"],
 			["local", "print"],
