@@ -1,9 +1,9 @@
 {
   "title": "EZCode",
   "subtitle": "On-console game studio \u00b7 Godot + Lua \u00b7 built for Switch-class hardware",
-  "updated": "2026-12-15 17:00",
+  "updated": "2026-12-15 17:15",
   "phase": "Builders landing",
-  "overall_pct": 38,
+  "overall_pct": 42,
   "benchmarks": [
     {
       "name": "SmileBASIC 4",
@@ -41,9 +41,9 @@
     {
       "id": "P4",
       "name": "Sprite & sound tools",
-      "state": "critique",
+      "state": "won",
       "round": 1,
-      "note": "Sound editor WON its blind round vs PICO-8 tracker. Sprite editor blind round running."
+      "note": "Both editors won blind round 1: sprite beat SmileBASIC Paint + PICO-8, sound beat PICO-8 tracker."
     },
     {
       "id": "P5",
@@ -123,6 +123,10 @@
     {
       "time": "17:00",
       "text": "P7 delivered: real embedded Lua 5.4 via GDExtension (sandbox, instruction budget, frame loop). 156 tests green."
+    },
+    {
+      "time": "17:15",
+      "text": "P4 completes: sprite editor wins its blind round (C picked as ours). Both asset tools now beat the real console tools blind."
     }
   ],
   "gallery": [
