@@ -58,6 +58,42 @@ func _ready() -> void:
 	App.project_changed.connect(_on_project_changed)
 	if App.project != null:
 		_load_project()
+	if App.debug_flags.has("extra"):
+		_apply_debug_extra(String(App.debug_flags["extra"]))
+
+
+## Hooks for the screenshot harness (--extra=...), also handy for critics.
+func _apply_debug_extra(extra: String) -> void:
+	if _model == null or _model.nodes.is_empty():
+		return
+	match extra:
+		"palette":
+			_open_palette_center()
+		"palette_lua":
+			_open_palette_center()
+			_palette_search.text = "lua"
+			_refill_palette("lua")
+		"inspector", "selected":
+			var target := int(_model.nodes[0].id)
+			for n in _model.nodes:
+				if GraphNodeDefs.family(String(n.type)) == GraphNodeDefs.FAMILY_ACTION:
+					target = int(n.id)
+					break
+			_selected_id = target
+			_rebuild_canvas()
+			_refresh_inspector()
+		"link":
+			for n in _model.nodes:
+				if GraphNodeDefs.is_event(String(n.type)):
+					_selected_id = int(n.id)
+					_rebuild_canvas()
+					_start_link(int(n.id), 0, GraphNodeDefs.PORT_EXEC)
+					break
+		"confirm":
+			_selected_id = int(_model.nodes[0].id)
+			_rebuild_canvas()
+			_refresh_inspector()
+			_confirm_delete_nodes([_selected_id])
 
 
 func _process(_delta: float) -> void:
@@ -168,7 +204,6 @@ func _build_canvas() -> Control:
 	_graph_edit.snapping_distance = 20
 	_graph_edit.zoom_min = 0.5
 	_graph_edit.zoom_max = 1.6
-	_graph_edit.zoom_step = 0.1
 	_graph_edit.right_disconnects = true
 	_graph_edit.show_menu = false
 	_graph_edit.show_zoom_buttons = false
@@ -440,6 +475,7 @@ func _on_disconnection_request(from_node: StringName, from_port: int, to_node: S
 	if _model.disconnect_nodes(from_id, from_port, to_id, to_port):
 		_graph_edit.disconnect_node(from_node, from_port, to_node, to_port)
 		_commit(false, true)
+		_graph_edit.grab_focus()
 
 
 func _on_delete_nodes_request(nodes: Array) -> void:
@@ -568,7 +604,29 @@ func _refresh_inspector() -> void:
 		return
 	var node := _model.node_by_id(_selected_id)
 	if node.is_empty():
-		_inspector_body.add_child(_hint("Select a node on the canvas to edit it.\n\nPress A on the canvas to open the node palette."))
+		_inspector_body.add_child(_hint("Select a node on the canvas to edit it."))
+		var chips := HFlowContainer.new()
+		chips.add_theme_constant_override("h_separation", 6)
+		chips.add_theme_constant_override("v_separation", 6)
+		var events := 0
+		for n in _model.nodes:
+			if GraphNodeDefs.is_event(String(n.type)):
+				events += 1
+		chips.add_child(_chip("%d node%s" % [_model.nodes.size(),
+			"" if _model.nodes.size() == 1 else "s"]))
+		chips.add_child(_chip("%d link%s" % [_model.connections.size(),
+			"" if _model.connections.size() == 1 else "s"]))
+		chips.add_child(_chip("%d event%s" % [events, "" if events == 1 else "s"],
+			ThemeFactory.MINT if events > 0 else ThemeFactory.AMBER))
+		if events == 0:
+			chips.add_child(_chip("no entry point", ThemeFactory.AMBER))
+		_inspector_body.add_child(chips)
+		var add := Button.new()
+		add.text = "+ Add node"
+		add.theme_type_variation = "PrimaryButton"
+		add.pressed.connect(_open_palette_center)
+		_inspector_body.add_child(add)
+		_inspector_body.add_child(_hint("A opens the palette on the canvas.\nX deletes the selected node.\nL/R switch panels."))
 		return
 	var id := int(node.id)
 	var type_name := String(node.type)
@@ -764,7 +822,8 @@ func _connection_chip(from_id: int, from_port: int, to_id: int, to_port: int, te
 	x.add_theme_font_size_override("font_size", 12)
 	x.pressed.connect(func() -> void:
 		if _model != null and _model.disconnect_nodes(from_id, from_port, to_id, to_port):
-			_commit(true, true))
+			_commit(true, true)
+			_graph_edit.grab_focus())
 	row.add_child(x)
 	return row
 
@@ -816,6 +875,7 @@ func _build_link_wizard() -> void:
 		_inspector_body.add_child(list)
 		if list.item_count > 0:
 			list.select(0)
+			list.grab_focus()
 	else:
 		var target := _model.node_by_id(target_id)
 		var caption := Label.new()
@@ -840,6 +900,7 @@ func _build_link_wizard() -> void:
 		_inspector_body.add_child(list)
 		if list.item_count > 0:
 			list.select(0)
+			list.grab_focus()
 		var back := Button.new()
 		back.text = "Back"
 		back.theme_type_variation = "GhostButton"
@@ -853,7 +914,8 @@ func _build_link_wizard() -> void:
 	cancel.theme_type_variation = "GhostButton"
 	cancel.pressed.connect(func() -> void:
 		_link_state = {}
-		_refresh_inspector())
+		_refresh_inspector()
+		_graph_edit.grab_focus())
 	_inspector_body.add_child(cancel)
 
 
@@ -874,6 +936,7 @@ func _finish_link(target_id: int, target_port: int) -> void:
 	_model.connect_nodes(int(st.get("node", 0)), int(st.get("port", 0)), target_id, target_port)
 	_link_state = {}
 	_commit(true, true)
+	_graph_edit.grab_focus()
 
 
 # --------------------------------------------------------------------------
@@ -1008,6 +1071,7 @@ func _add_node_from_palette(type_name: String) -> void:
 	_close_palette()
 	_selected_id = nid
 	_commit(true, true)
+	_graph_edit.grab_focus()
 
 
 func _try_pending_link(new_id: int, pending: Dictionary) -> void:
@@ -1167,7 +1231,9 @@ func _on_graph_selected(index: int) -> void:
 	var id := String(_graph_selector.get_item_metadata(index))
 	if id == _current_graph_id or id == "":
 		return
-	_open_graph(id)
+	# Deferred: _open_graph rebuilds the selector, which must not happen
+	# inside the OptionButton's own item_selected signal.
+	call_deferred("_open_graph", id)
 
 
 func _on_new_graph() -> void:
@@ -1192,10 +1258,10 @@ func _on_rename_graph() -> void:
 			return
 		_flush_model()
 		App.project.graphs.erase(_current_graph_id)
+		_fitted_graphs.erase(_current_graph_id)
 		_model.graph_id = new_id
 		App.project.graphs[new_id] = _model.to_dict()
 		_current_graph_id = new_id
-		_fitted_graphs.erase(_current_graph_id)
 		_refresh_graph_selector()
 		_refresh_preview())
 
@@ -1246,6 +1312,7 @@ func _delete_nodes(ids: Array) -> void:
 			_selected_id = 0
 	_link_state = {}
 	_commit(true, true)
+	_graph_edit.grab_focus()
 
 
 # --------------------------------------------------------------------------
@@ -1499,6 +1566,19 @@ func _hint(text: String) -> Label:
 	l.theme_type_variation = "Dim"
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return l
+
+
+func _chip(text: String, color := Color.TRANSPARENT) -> Control:
+	var p := PanelContainer.new()
+	p.theme_type_variation = "Chip"
+	p.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 12)
+	if color != Color.TRANSPARENT:
+		l.add_theme_color_override("font_color", color)
+	p.add_child(l)
+	return p
 
 
 func _clear_children(node: Node) -> void:
