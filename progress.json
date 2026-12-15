@@ -1,9 +1,9 @@
 {
   "title": "EZCode",
   "subtitle": "On-console game studio \u00b7 Godot + Lua \u00b7 built for Switch-class hardware",
-  "updated": "2026-12-15 16:40",
+  "updated": "2026-12-15 17:00",
   "phase": "Builders landing",
-  "overall_pct": 34,
+  "overall_pct": 38,
   "benchmarks": [
     {
       "name": "SmileBASIC 4",
@@ -62,9 +62,9 @@
     {
       "id": "P7",
       "name": "Lua runtime & perf",
-      "state": "building",
+      "state": "critique",
       "round": 1,
-      "note": "GDExtension Lua 5.4 VM, sandbox, instruction budget"
+      "note": "Native Lua 5.4 VM builds and loads; 110M instr/s, 3.4 ms per 10k-particle frame. Blind round after P6 preview lands."
     }
   ],
   "events": [
@@ -119,6 +119,10 @@
     {
       "time": "16:40",
       "text": "P4b sound editor wins its blind round against PICO-8. P3 and P5 sent back for round 2 with the critic's biggest gap."
+    },
+    {
+      "time": "17:00",
+      "text": "P7 delivered: real embedded Lua 5.4 via GDExtension (sandbox, instruction budget, frame loop). 156 tests green."
     }
   ],
   "gallery": [
