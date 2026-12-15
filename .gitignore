@@ -5,3 +5,14 @@ __pycache__/
 *.pyc
 .judge_keys/
 addons/ezlua/third_party/godot-cpp/
+
+# ---- EZCode trailer: kept out of the repo entirely (it stays on disk)
+ezcode_trailer/
+
+# ---- generated media / evidence / reference material (binaries, screenshots, videos)
+/evidence/
+/judging/
+/reference/
+*.so
+*.os
+*.mp4
