@@ -14,6 +14,7 @@ extends RefCounted
 ## [/codeblock]
 
 const ToolIconScript := preload("res://src/ui/tool_icon.gd")
+const InputGlyphScript := preload("res://src/ui/input_glyphs.gd")
 
 
 # --------------------------------------------------------------------------
@@ -132,7 +133,41 @@ static func empty_state(title: String, body: String, accent: Color,
 
 ## Row of keycap hints, e.g. [code][["A", "Select"], ["B", "Back"]][/code].
 ## Each pair may be a two-element Array or a Dictionary with "key" and "label".
-static func key_hint_bar(pairs: Array) -> Control:
+## Hint tokens that Stand for a shell action (A = accept ...).
+const TOKEN_ACTIONS := {
+	"A": "accept",
+	"B": "cancel",
+	"X": "stop",
+	"Y": "run",
+	"Start": "menu",
+}
+
+
+## Controller/keyboard glyph for [param action], driven by the live bindings.
+static func input_glyph(settings, action: String, style := "") -> Control:
+	var glyph := InputGlyphScript.new()
+	glyph.name = "Glyph_%s" % action
+	glyph.configure(settings, action, style)
+	return glyph
+
+
+## Shortcut chip for the command palette: action glyphs when the shortcut is a
+## controller token, a plain keycap otherwise ("Ctrl+S", "F10").
+static func shortcut_chip(settings, shortcut: String) -> Control:
+	if settings != null and TOKEN_ACTIONS.has(shortcut):
+		return input_glyph(settings, TOKEN_ACTIONS[shortcut])
+	if settings != null and shortcut == "L/R":
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 2)
+		row.add_child(input_glyph(settings, "tab_prev"))
+		row.add_child(input_glyph(settings, "tab_next"))
+		return row
+	return keycap(shortcut)
+
+
+## Legend row. [param settings] enables live controller chips + keycaps; without
+## it the bar falls back to plain text keycaps.
+static func key_hint_bar(pairs: Array, settings = null) -> Control:
 	var row := HBoxContainer.new()
 	row.name = "KeyHintBar"
 	row.add_theme_constant_override("separation", 12)
@@ -151,7 +186,13 @@ static func key_hint_bar(pairs: Array) -> Control:
 		hint.name = "KeyHint"
 		hint.add_theme_constant_override("separation", 4)
 		if key != "":
-			hint.add_child(face_button(key) if key.length() == 1 and "ABXY".contains(key) else keycap(key))
+			if settings != null and TOKEN_ACTIONS.has(key):
+				hint.add_child(input_glyph(settings, TOKEN_ACTIONS[key]))
+			elif settings != null and key == "L/R":
+				hint.add_child(input_glyph(settings, "tab_prev"))
+				hint.add_child(input_glyph(settings, "tab_next"))
+			else:
+				hint.add_child(face_button(key) if key.length() == 1 and "ABXY".contains(key) else keycap(key))
 		if text != "":
 			var label := Label.new()
 			label.name = "HintLabel"

@@ -32,6 +32,8 @@ const PANEL_WIDTH := 620
 const LIST_HEIGHT := 300
 
 var _commands: Array = []
+## Optional bindings model: renders live controller/keyboard glyphs.
+var settings = null
 var _rows: Array[Button] = []
 
 var _scrim: ColorRect
@@ -198,7 +200,7 @@ func _build() -> void:
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 12)
 	column.add_child(footer)
-	footer.add_child(UiKit.key_hint_bar([["A", "Run"], ["B", "Close"], ["Up/Down", "Navigate"]]))
+	footer.add_child(UiKit.key_hint_bar([["A", "Run"], ["B", "Close"], ["Up/Down", "Navigate"]], settings))
 	var foot_spacer := Control.new()
 	foot_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(foot_spacer)
@@ -302,7 +304,7 @@ func _make_row(cmd: Dictionary) -> Button:
 
 	var shortcut := String(cmd.get("shortcut", ""))
 	if shortcut != "":
-		row.add_child(UiKit.keycap(shortcut))
+		row.add_child(UiKit.shortcut_chip(settings, shortcut))
 	return b
 
 

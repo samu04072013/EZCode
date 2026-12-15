@@ -1,5 +1,5 @@
 extends Control
-## Right-hand utility column shown in TV mode.
+## Right-hand utility column shown in the wide layout.
 ##
 ## Subordinate to the workspace by design: compact project overview, a few
 ## oversized quick actions and contextual help. Emits hints while focused so

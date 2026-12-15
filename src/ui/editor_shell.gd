@@ -1,8 +1,8 @@
 extends Control
-## EZCode editor shell - the 10-foot console IDE frame every tool lives in.
+## EZCode editor shell - the editor frame every tool lives in.
 ##
-## Layout (TV):    top bar / left tool rail + content / status bar / toasts
-## Layout (handheld): top bar / content / bottom tool tabs / status bar / toasts
+## Layout (wide):    top bar / left tool rail + content / status bar / toasts
+## Layout (compact): top bar / content / bottom tool tabs / status bar / toasts
 ##
 ## The shell owns navigation (explicit focus neighbors, shoulder-button tool
 ## cycling), the command palette overlay and the shared chrome. Views plug in
@@ -11,9 +11,9 @@ extends Control
 ##
 ## Resolution-independent by design: everything is anchored/container-driven on
 ## the 1280x720 logical grid and scales with the project's canvas_items stretch.
-## That covers 720p, the 1080p Switch 2 handheld screen and TV output up to 4K.
-## TV vs handheld is about viewing distance, touch and layout (rail vs bottom
-## tabs), never about resolution.
+## That covers 720p, 1080p and 4K output.
+## Wide vs compact is a UI layout preference (rail vs bottom tabs), never about
+## resolution or hardware.
 
 const VIEWS := {
 	&"code": {"label": "Code", "hint": "Lua editor", "accent": ThemeFactory.MINT,
@@ -36,6 +36,8 @@ const UiKit := preload("res://src/ui/ui_kit.gd")
 const CommandPaletteScript := preload("res://src/ui/command_palette.gd")
 const ToolScaffoldScript := preload("res://src/ui/tool_scaffold.gd")
 const ContextPanelScript := preload("res://src/ui/context_panel.gd")
+const UISettingsScript := preload("res://src/ui/ui_settings.gd")
+const SettingsOverlayScript := preload("res://src/ui/settings_overlay.gd")
 
 ## Optional full-screen overlays owned by other pieces (e.g. the preview runner).
 ## They connect to App signals themselves; the shell only mounts them.
@@ -72,10 +74,7 @@ var _brand_title: Label
 var _project_label: Label
 var _save_chip: PanelContainer
 var _save_label: Label
-var _mode_group: ButtonGroup
 var _tool_group: ButtonGroup
-var _mode_tv: Button
-var _mode_handheld: Button
 var _menu_button: Button
 var _run_button: Button
 var _help_button: Button
@@ -89,6 +88,8 @@ var _lua_label: Label
 var _toast_margin: MarginContainer
 var _toast_box: VBoxContainer
 var _palette: Control
+var _settings = null
+var _settings_overlay = null
 var _last_focus: Control
 var _rail_buttons := {}
 var _rail_accents := {}
@@ -100,9 +101,16 @@ var _tab_labels := {}
 
 
 func _ready() -> void:
-	theme = App.theme
+	_settings = UISettingsScript.new()
+	_settings.load()
+	theme = ThemeFactory.scaled(App.theme, _settings.scale) if App.theme != null else ThemeFactory.build()
+	# The persisted layout is a preference; a capture --mode flag wins.
+	if not App.debug_flags.has("mode"):
+		App.set_mode(App.MODE_HANDHELD if _settings.layout == "compact" else App.MODE_TV)
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_ensure_actions()
+	# Applied after the shell's own actions exist so remaps stick.
+	_settings.apply_bindings()
 	_build()
 	App.tool_changed.connect(_on_tool_changed)
 	App.mode_changed.connect(_on_mode_changed)
@@ -117,11 +125,26 @@ func _ready() -> void:
 	_on_tool_changed(App.active_tool)
 	_on_mode_changed(App.mode)
 	_mount_overlays()
-	# Capture hook: `--extra=palette` photographs the command palette.
-	if String(App.debug_flags.get("extra", "")) == "palette":
+	# Capture hooks: `--extra=palette` / `--extra=settings` photograph overlays.
+	var extra := String(App.debug_flags.get("extra", ""))
+	if extra == "palette":
 		_open_palette.call_deferred()
+	elif extra == "settings":
+		_open_settings.call_deferred()
 	if is_inside_tree():
 		_focus_active_tool.call_deferred()
+
+
+## Track the last used device so Auto glyph mode follows it.
+func _input(event: InputEvent) -> void:
+	if _settings == null:
+		return
+	if event is InputEventJoypadButton and event.pressed:
+		_settings.note_device("controller")
+	elif event is InputEventKey and event.pressed:
+		_settings.note_device("keyboard")
+	elif event is InputEventMouseButton and event.pressed:
+		_settings.note_device("keyboard")
 
 
 func _process(_delta: float) -> void:
@@ -293,12 +316,12 @@ func _build_tool_header() -> Control:
 	_tool_header.add_child(divider)
 
 	# Live mode + focus-region label so a controller user always knows where
-	# focus is (TV/Handheld, TOOLS, CODE, PROJECT, STATUS...).
+	# focus is (LAYOUT, TOOLS, CODE, PROJECT, STATUS...).
 	_focus_label = Label.new()
 	_focus_label.name = "FocusLabel"
 	_focus_label.theme_type_variation = "SectionLabel"
 	_focus_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_focus_label.text = "TV · FOCUS EDITOR"
+	_focus_label.text = "WIDE · FOCUS EDITOR"
 	_tool_header.add_child(_focus_label)
 	return _tool_header
 
@@ -323,7 +346,7 @@ func _context_for_tool(id: StringName) -> String:
 	if id == &"files":
 		if App != null and App.current_path != "":
 			return App.current_path.get_file().to_upper()
-		return "SD CARD"
+		return "PROJECTS"
 	if project == null:
 		return ""
 	match id:
@@ -396,38 +419,16 @@ func _build_topbar() -> Control:
 	_save_chip.add_child(_save_label)
 	row.add_child(_save_chip)
 
-	# Mode segmented ----------------------------------------------------------
-	var seg := PanelContainer.new()
-	seg.name = "ModeSwitch"
-	seg.theme_type_variation = "Segmented"
-	seg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var seg_row := HBoxContainer.new()
-	seg_row.add_theme_constant_override("separation", 2)
-	seg.add_child(seg_row)
-
-	_mode_group = ButtonGroup.new()
-	_mode_tv = _mode_button("TV", true)
-	_mode_handheld = _mode_button("Handheld", false)
-	_mode_tv.button_group = _mode_group
-	_mode_handheld.button_group = _mode_group
-	_mode_tv.pressed.connect(func() -> void: App.set_mode(App.MODE_TV))
-	_mode_handheld.pressed.connect(func() -> void: App.set_mode(App.MODE_HANDHELD))
-	seg_row.add_child(_mode_tv)
-	seg_row.add_child(_mode_handheld)
-	row.add_child(seg)
-	_bind_hints(_mode_tv, [["A", "Switch to TV"], ["F7", "Toggle mode"]])
-	_bind_hints(_mode_handheld, [["A", "Switch to Handheld"], ["F7", "Toggle mode"]])
-
 	# Menu (command palette) ----------------------------------------------------
 	_menu_button = Button.new()
 	_menu_button.name = "MenuButton"
 	_menu_button.theme_type_variation = "GhostButton"
 	_menu_button.text = "Menu"
 	_menu_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_menu_button.tooltip_text = "Command palette (Start / F10)"
-	_menu_button.pressed.connect(_toggle_palette)
+	_menu_button.tooltip_text = "Settings"
+	_menu_button.pressed.connect(_open_settings)
 	row.add_child(_menu_button)
-	_bind_hints(_menu_button, [["A", "Open commands"], ["Start", "Toggle"]])
+	_bind_hints(_menu_button, [["A", "Settings"]])
 
 	# Run -----------------------------------------------------------------------
 	_run_button = Button.new()
@@ -441,17 +442,6 @@ func _build_topbar() -> Control:
 	row.add_child(_run_button)
 	_bind_hints(_run_button, [["A", "Run / stop"], ["Y", "Run"], ["F5", "Run"]])
 	return bar
-
-
-func _mode_button(text: String, pressed: bool) -> Button:
-	var b := Button.new()
-	b.theme_type_variation = "ModeButton"
-	b.text = text
-	b.toggle_mode = true
-	b.button_pressed = pressed
-	b.focus_mode = Control.FOCUS_ALL
-	b.custom_minimum_size = Vector2(44 if text == "TV" else 92, 40)
-	return b
 
 
 func _build_rail() -> void:
@@ -686,10 +676,10 @@ func _build_statusbar() -> Control:
 	_help_button.theme_type_variation = "GhostButton"
 	_help_button.text = "?"
 	_help_button.custom_minimum_size = Vector2(40, 40)
-	_help_button.tooltip_text = "Command palette (Start / F10)"
-	_help_button.pressed.connect(_toggle_palette)
+	_help_button.tooltip_text = "Settings"
+	_help_button.pressed.connect(_open_settings)
 	row.add_child(_help_button)
-	_bind_hints(_help_button, [["A", "Open commands"]])
+	_bind_hints(_help_button, [["A", "Settings"]])
 
 	_fps_label = Label.new()
 	_fps_label.theme_type_variation = "Faint"
@@ -719,6 +709,7 @@ func _build_toasts() -> void:
 
 func _build_palette() -> void:
 	_palette = CommandPaletteScript.new()
+	_palette.settings = _settings
 	_palette.name = "CommandPalette"
 	_palette.z_index = 100
 	_palette.visible = false
@@ -795,10 +786,6 @@ func _on_mode_changed(mode: StringName) -> void:
 		_rail_panel.visible = not handheld
 	if _tab_panel != null:
 		_tab_panel.visible = handheld
-	if _mode_tv != null:
-		_mode_tv.set_pressed_no_signal(not handheld)
-	if _mode_handheld != null:
-		_mode_handheld.set_pressed_no_signal(handheld)
 	if _content != null:
 		_content.add_theme_constant_override("margin_left", 12 if handheld else 16)
 		_content.add_theme_constant_override("margin_right", 12 if handheld else 16)
@@ -811,15 +798,14 @@ func _on_mode_changed(mode: StringName) -> void:
 		_context_panel.visible = not handheld
 		_context_panel.set_mode(handheld)
 	if _status_right != null:
-		# Deliberately no resolution claim here: Switch 2 handheld is 1080p and
-		# TV output scales up to 4K - the mode is about layout, not pixels.
-		_status_right.text = "HANDHELD" if handheld else "TV"
+		# The layout is a UI preference, not hardware: no resolution claim here.
+		_status_right.text = "COMPACT" if handheld else "WIDE"
 	_set_hints(_default_hints())
 	_wire_focus()
 
 
-## Handheld enlarges the touch-y targets (tabs, mode switch, help); TV keeps
-## the denser 10-foot sizing.
+## The compact layout enlarges the touch-y targets (tabs, help); the wide
+## layout keeps the denser dashboard sizing.
 func _apply_mode_layout(handheld: bool) -> void:
 	for tool_id in _tab_buttons:
 		var b: Button = _tab_buttons[tool_id]
@@ -827,10 +813,6 @@ func _apply_mode_layout(handheld: bool) -> void:
 		if _tab_labels.has(tool_id):
 			(_tab_labels[tool_id] as Label).add_theme_font_size_override(
 				"font_size", 16 if handheld else 15)
-	if _mode_tv != null:
-		_mode_tv.custom_minimum_size = Vector2(44, 40)
-	if _mode_handheld != null:
-		_mode_handheld.custom_minimum_size = Vector2(92, 40)
 	if _menu_button != null:
 		_menu_button.custom_minimum_size = Vector2(0, 40)
 	if _help_button != null:
@@ -855,7 +837,7 @@ func _set_hints(pairs: Array) -> void:
 	for child in _hint_slot.get_children():
 		_hint_slot.remove_child(child)
 		child.queue_free()
-	_hint_bar = UiKit.key_hint_bar(pairs)
+	_hint_bar = UiKit.key_hint_bar(pairs, _settings)
 	_hint_slot.add_child(_hint_bar)
 
 
@@ -1008,6 +990,57 @@ func _on_palette_closed() -> void:
 	_last_focus = null
 
 
+# --------------------------------------------------------------------------
+# Settings overlay
+# --------------------------------------------------------------------------
+
+## Open the settings menu (Menu button, help button, palette command).
+func _open_settings() -> void:
+	if _settings == null:
+		return
+	if _palette != null and _palette.is_open():
+		_palette.close()
+	if _settings_overlay == null:
+		_settings_overlay = SettingsOverlayScript.new()
+		_settings_overlay.name = "SettingsOverlay"
+		_settings_overlay.settings = _settings
+		_settings_overlay.scale_changed.connect(_on_scale_changed)
+		_settings_overlay.layout_changed.connect(_on_layout_changed)
+		_settings_overlay.closed.connect(_on_settings_closed)
+		add_child(_settings_overlay)
+	if is_inside_tree():
+		_last_focus = get_viewport().gui_get_focus_owner()
+	_set_hints([["cancel", "Back"], ["accept", "Select"], ["Up/Down", "Navigate"]])
+	_settings_overlay.open()
+
+
+func _on_settings_closed() -> void:
+	_set_hints(_default_hints())
+	if is_instance_valid(_last_focus) and _last_focus.is_inside_tree():
+		_last_focus.grab_focus()
+	_last_focus = null
+
+
+func _on_scale_changed(value: float) -> void:
+	var base: Theme = App.theme if App != null and App.theme != null else ThemeFactory.build()
+	theme = ThemeFactory.scaled(base, value)
+
+
+func _on_layout_changed(value: String) -> void:
+	if App == null:
+		return
+	App.set_mode(App.MODE_HANDHELD if value == "compact" else App.MODE_TV)
+	_on_mode_changed(App.mode)
+
+
+func _toggle_layout() -> void:
+	if _settings == null:
+		return
+	_settings.set_layout("compact" if _settings.layout == "wide" else "wide")
+	_settings.save()
+	_on_layout_changed(_settings.layout)
+
+
 func _build_commands() -> Array:
 	var out: Array = []
 	for id in TOOL_ORDER:
@@ -1025,16 +1058,26 @@ func _build_commands() -> Array:
 			"action": func() -> void: App.set_tool(tool_id),
 		})
 
+	out.append({
+		"id": "settings",
+		"label": "Settings",
+		"hint": "Scale, layout, controllers and keys",
+		"shortcut": "",
+		"accent": ThemeFactory.CYAN,
+		"group": "View",
+		"keywords": "settings preferences scale layout controller keyboard bindings",
+		"action": func() -> void: _open_settings(),
+	})
 	var handheld := App.mode == App.MODE_HANDHELD
 	out.append({
-		"id": "mode",
-		"label": "Switch to %s mode" % ("TV" if handheld else "Handheld"),
-		"hint": "Change the shell layout",
+		"id": "layout",
+		"label": "Toggle layout",
+		"hint": "Switch between wide and compact layouts",
 		"shortcut": "F7",
 		"accent": ThemeFactory.CYAN,
 		"group": "View",
-		"keywords": "layout mode tv handheld",
-		"action": func() -> void: App.toggle_mode(),
+		"keywords": "layout wide compact rail tabs",
+		"action": func() -> void: _toggle_layout(),
 	})
 
 	if App.running:
@@ -1063,7 +1106,7 @@ func _build_commands() -> Array:
 	out.append({
 		"id": "save",
 		"label": "Save project",
-		"hint": "Write to the SD card",
+		"hint": "Save the project",
 		"shortcut": "Ctrl+S",
 		"accent": ThemeFactory.AMBER,
 		"group": "Project",
@@ -1095,7 +1138,7 @@ func _wire_focus() -> void:
 		return
 	var ring: Array[Control] = []
 	var top: Array[Control] = []
-	for c in [_mode_tv, _mode_handheld, _menu_button, _run_button]:
+	for c in [_menu_button, _run_button]:
 		if c != null and c.visible:
 			top.append(c)
 
@@ -1203,7 +1246,7 @@ func _update_focus_label() -> void:
 			region = "TOP BAR"
 		elif _is_in(owner, _status_bar):
 			region = "STATUS"
-	var mode := "HANDHELD" if App.mode == App.MODE_HANDHELD else "TV"
+	var mode := "COMPACT" if App.mode == App.MODE_HANDHELD else "WIDE"
 	var text := "%s · FOCUS %s" % [mode, region]
 	if _focus_label.text != text:
 		_focus_label.text = text
@@ -1255,6 +1298,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if _palette != null and _palette.is_open():
 		return
+	if _settings_overlay != null and _settings_overlay.is_open():
+		return
 	if event.is_action_pressed(&"ui_cancel"):
 		var owner := get_viewport().gui_get_focus_owner()
 		if owner != null and _view_slot != null and _view_slot.is_ancestor_of(owner):
@@ -1275,7 +1320,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		App.request_run()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed(&"mode_toggle"):
-		App.toggle_mode()
+		_toggle_layout()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed(&"save"):
 		App.save_now()

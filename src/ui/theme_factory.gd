@@ -44,6 +44,46 @@ static func build() -> Theme:
 	return t
 
 
+## Scale an existing theme by [param factor] (0.75 - 1.5 in the UI).
+## Returns the same theme untouched at 100% so the shared instance is reused.
+static func scaled(base: Theme, factor: float) -> Theme:
+	var k := clampf(factor, 0.5, 2.0)
+	if is_equal_approx(k, 1.0) or base == null:
+		return base
+	var t: Theme = base.duplicate()
+	t.default_font_size = maxi(8, int(round(t.default_font_size * k)))
+	for type in t.get_type_list():
+		for name in t.get_font_size_list(type):
+			t.set_font_size(name, type, maxi(6, int(round(t.get_font_size(name, type) * k))))
+		for name in t.get_constant_list(type):
+			var value := t.get_constant(name, type)
+			if value > 0:
+				t.set_constant(name, type, maxi(1, int(round(value * k))))
+		for name in t.get_stylebox_list(type):
+			var sb := t.get_stylebox(name, type)
+			if sb is StyleBoxFlat:
+				var flat: StyleBoxFlat = sb.duplicate()
+				flat.content_margin_left = roundf(flat.content_margin_left * k)
+				flat.content_margin_right = roundf(flat.content_margin_right * k)
+				flat.content_margin_top = roundf(flat.content_margin_top * k)
+				flat.content_margin_bottom = roundf(flat.content_margin_bottom * k)
+				flat.border_width_left = maxi(1, int(round(flat.border_width_left * k)))
+				flat.border_width_right = maxi(1, int(round(flat.border_width_right * k)))
+				flat.border_width_top = maxi(1, int(round(flat.border_width_top * k)))
+				flat.border_width_bottom = maxi(1, int(round(flat.border_width_bottom * k)))
+				flat.corner_radius_top_left = int(round(flat.corner_radius_top_left * k))
+				flat.corner_radius_top_right = int(round(flat.corner_radius_top_right * k))
+				flat.corner_radius_bottom_left = int(round(flat.corner_radius_bottom_left * k))
+				flat.corner_radius_bottom_right = int(round(flat.corner_radius_bottom_right * k))
+				flat.expand_margin_left = roundf(flat.expand_margin_left * k)
+				flat.expand_margin_right = roundf(flat.expand_margin_right * k)
+				flat.expand_margin_top = roundf(flat.expand_margin_top * k)
+				flat.expand_margin_bottom = roundf(flat.expand_margin_bottom * k)
+				flat.shadow_size = int(round(flat.shadow_size * k))
+				t.set_stylebox(name, type, flat)
+	return t
+
+
 # --------------------------------------------------------------------------
 # Helpers
 # --------------------------------------------------------------------------
@@ -65,7 +105,7 @@ static func _box(bg: Color, radius := 10, border := Color.TRANSPARENT, border_w 
 
 ## Focus ring shared by every focusable widget: a thick, high-contrast white
 ## outline that expands past the control plus a soft accent glow, so the
-## focused element is obvious from across the room on a TV.
+## focused element stays obvious from across the room.
 static func _focus_box(color: Color) -> StyleBoxFlat:
 	var s := _box(Color(0, 0, 0, 0), 8, Color.WHITE, 3, 0, 0)
 	s.expand_margin_left = 1

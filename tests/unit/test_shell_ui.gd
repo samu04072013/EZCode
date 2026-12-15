@@ -7,6 +7,9 @@ const UIKitScript := preload("res://src/ui/ui_kit.gd")
 const PaletteScript := preload("res://src/ui/command_palette.gd")
 const ScaffoldScript := preload("res://src/ui/tool_scaffold.gd")
 const ContextPanelScript := preload("res://src/ui/context_panel.gd")
+const UISettingsScript := preload("res://src/ui/ui_settings.gd")
+const InputGlyphScript := preload("res://src/ui/input_glyphs.gd")
+const SettingsOverlayScript := preload("res://src/ui/settings_overlay.gd")
 
 
 func _make_shell():
@@ -193,7 +196,7 @@ func test_palette_filters_commands() -> void:
 	palette.setup([
 		{"id": "run", "label": "Run project", "group": "Run"},
 		{"id": "save", "label": "Save project", "group": "Project"},
-		{"id": "mode", "label": "Switch mode", "group": "View"},
+		{"id": "layout", "label": "Toggle layout", "group": "View"},
 	])
 	palette._refresh("save")
 	assert_eq(palette._rows.size(), 1)
@@ -323,3 +326,148 @@ func test_context_panel_populates_project() -> void:
 	panel.set_tool(&"sprite")
 	assert_true(panel.find_child("HelpText", true, false).text.contains("paints"))
 	panel.free()
+
+
+# --------------------------------------------------------------------------
+# Settings, bindings and input glyphs
+# --------------------------------------------------------------------------
+
+func _temp_settings_path() -> String:
+	return "user://test_settings_%d.cfg" % Time.get_ticks_usec()
+
+
+func _erase_user_file(path: String) -> void:
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+func test_ui_settings_defaults() -> void:
+	var settings = UISettingsScript.new(_temp_settings_path())
+	assert_eq(settings.scale, 1.0)
+	assert_eq(settings.layout, "wide")
+	assert_eq(settings.input_mode, "auto")
+	assert_eq(UISettingsScript.ACTIONS.size(), 8)
+	assert_eq(settings.joy_for("accept"), JOY_BUTTON_B)
+	assert_eq(settings.key_for("accept"), KEY_ENTER)
+	assert_eq(settings.joy_for("cancel"), JOY_BUTTON_A)
+	assert_eq(settings.key_for("cancel"), KEY_ESCAPE)
+	assert_eq(settings.joy_for("menu"), JOY_BUTTON_START)
+	assert_true(settings.shows_controller())
+	assert_true(settings.shows_keyboard())
+
+
+func test_ui_settings_persistence_roundtrip() -> void:
+	var path := _temp_settings_path()
+	var settings = UISettingsScript.new(path)
+	settings.set_scale(1.25)
+	settings.set_layout("compact")
+	settings.set_input_mode("keyboard")
+	settings.set_binding("accept", JOY_BUTTON_Y, KEY_Q)
+	assert_true(settings.save())
+
+	var loaded = UISettingsScript.new(path)
+	assert_true(loaded.load())
+	assert_eq(loaded.scale, 1.25)
+	assert_eq(loaded.layout, "compact")
+	assert_eq(loaded.input_mode, "keyboard")
+	assert_eq(loaded.joy_for("accept"), JOY_BUTTON_Y)
+	assert_eq(loaded.key_for("accept"), KEY_Q)
+	# A fresh path loads nothing and keeps defaults.
+	var empty = UISettingsScript.new(_temp_settings_path())
+	assert_false(empty.load())
+	assert_eq(empty.joy_for("accept"), JOY_BUTTON_B)
+	settings.reset_bindings()
+	_erase_user_file(path)
+
+
+func test_ui_bindings_apply_to_input_map() -> void:
+	var settings = UISettingsScript.new(_temp_settings_path())
+	settings.set_binding("accept", JOY_BUTTON_Y, KEY_Q)
+	var found_joy := false
+	var found_key := false
+	for event in InputMap.action_get_events("btn_accept"):
+		if event is InputEventJoypadButton and event.button_index == JOY_BUTTON_Y:
+			found_joy = true
+		elif event is InputEventKey and event.physical_keycode == KEY_Q:
+			found_key = true
+	assert_true(found_joy, "joypad remap reaches InputMap")
+	assert_true(found_key, "key remap reaches InputMap")
+	# Menu navigation mirrors the accept binding.
+	var mirrored := false
+	for event in InputMap.action_get_events("ui_accept"):
+		if event is InputEventJoypadButton and event.button_index == JOY_BUTTON_Y:
+			mirrored = true
+	assert_true(mirrored, "ui_accept mirrors the accept binding")
+	settings.reset_bindings()
+	assert_eq(settings.joy_for("accept"), JOY_BUTTON_B)
+
+
+func test_input_glyph_face_letters_follow_bindings() -> void:
+	assert_eq(InputGlyphScript.face_label(JOY_BUTTON_B), "B")
+	assert_eq(InputGlyphScript.face_slot(JOY_BUTTON_B), "right")
+	assert_eq(InputGlyphScript.face_label(JOY_BUTTON_Y), "Y")
+	assert_eq(InputGlyphScript.face_slot(JOY_BUTTON_Y), "top")
+	assert_eq(InputGlyphScript.face_label(JOY_BUTTON_A), "A")
+	assert_eq(InputGlyphScript.face_slot(JOY_BUTTON_A), "bottom")
+
+	var settings = UISettingsScript.new(_temp_settings_path())
+	var glyph = InputGlyphScript.resolve(settings, "accept")
+	assert_eq(String(glyph["controller"]["label"]), "B")
+	assert_eq(String(glyph["controller"]["slot"]), "right")
+	settings.set_binding("accept", JOY_BUTTON_Y, -1)
+	glyph = InputGlyphScript.resolve(settings, "accept")
+	assert_eq(String(glyph["controller"]["label"]), "Y")
+	assert_eq(String(glyph["controller"]["slot"]), "top")
+	settings.set_binding("accept", JOY_BUTTON_DPAD_LEFT, -1)
+	assert_eq(String(InputGlyphScript.controller_glyph(JOY_BUTTON_DPAD_LEFT)["kind"]), "dpad")
+	assert_eq(String(InputGlyphScript.controller_glyph(JOY_BUTTON_LEFT_SHOULDER)["kind"]), "shoulder")
+	settings.reset_bindings()
+
+
+func test_input_glyph_resolution_per_input_mode() -> void:
+	var settings = UISettingsScript.new(_temp_settings_path())
+	settings.set_input_mode("controller")
+	var glyph = InputGlyphScript.resolve(settings, "run")
+	assert_true(glyph["show_controller"])
+	assert_false(glyph["show_keyboard"])
+	settings.set_input_mode("keyboard")
+	glyph = InputGlyphScript.resolve(settings, "run")
+	assert_false(glyph["show_controller"])
+	assert_true(glyph["show_keyboard"])
+	settings.set_input_mode("auto")
+	settings.note_device("keyboard")
+	assert_eq(settings.primary_style(), "keyboard")
+	assert_true(settings.shows_controller())
+	assert_true(settings.shows_keyboard())
+	settings.note_device("controller")
+	assert_eq(settings.primary_style(), "controller")
+	assert_eq(InputGlyphScript.key_label(KEY_ESCAPE), "Esc")
+	assert_eq(InputGlyphScript.key_label(KEY_ENTER), "Enter")
+	assert_eq(InputGlyphScript.key_label(KEY_F5), "F5")
+
+
+func test_hint_bar_renders_binding_glyphs() -> void:
+	var settings = UISettingsScript.new(_temp_settings_path())
+	var bar = UIKitScript.key_hint_bar([["A", "Select"], ["B", "Back"]], settings)
+	assert_eq(bar.get_child_count(), 2)
+	assert_not_null(bar.get_child(0).find_child("Glyph_accept", true, false))
+	assert_not_null(bar.get_child(1).find_child("Glyph_cancel", true, false))
+	bar.free()
+	# Without a settings model the bar keeps plain text keycaps.
+	var plain = UIKitScript.key_hint_bar([["A", "Select"]])
+	assert_not_null(plain.get_child(0).find_child("FaceButton", true, false))
+	plain.free()
+
+
+func test_settings_overlay_builds() -> void:
+	var settings = UISettingsScript.new(_temp_settings_path())
+	var overlay = SettingsOverlayScript.new()
+	overlay.settings = settings
+	overlay._build()
+	assert_eq(overlay._remap_buttons.size(), 8)
+	assert_eq(overlay._scale_buttons.size(), 4)
+	assert_eq(overlay._layout_buttons.size(), 2)
+	assert_eq(overlay._mode_buttons.size(), 3)
+	assert_not_null(overlay.find_child("ResetButton", true, false))
+	assert_not_null(overlay.find_child("DoneButton", true, false))
+	overlay.free()
