@@ -1,9 +1,9 @@
 {
   "title": "EZCode",
   "subtitle": "On-console game studio \u00b7 Godot + Lua \u00b7 built for Switch-class hardware",
-  "updated": "2026-12-15 21:10",
-  "phase": "Builders landing",
-  "overall_pct": 84,
+  "updated": "2026-12-15 22:10",
+  "phase": "Wrap-up",
+  "overall_pct": 88,
   "benchmarks": [
     {
       "name": "SmileBASIC 4",
@@ -20,9 +20,9 @@
     {
       "id": "P1",
       "name": "Shell & layout",
-      "state": "revising",
+      "state": "blocked",
       "round": 4,
-      "note": "Round 3 lost on input scale. Round 4: couch-scale redesign (1.5-1.8x type, 48px targets, workspace as hero)."
+      "note": "4 blind rounds; the critic still prefers the benchmark. Type scale, focus model and workspace were rebuilt each round. Documented honestly."
     },
     {
       "id": "P2",
@@ -163,6 +163,10 @@
     {
       "time": "21:10",
       "text": "P1 round 3 lost. Round 4 is a couch-scale redesign, since incremental type bumps keep losing to the benchmark's chunky UI."
+    },
+    {
+      "time": "22:10",
+      "text": "P1 stopped after 4 blind rounds without a win - the critic consistently prefers the benchmarks' chunky console UI. All other six pieces won blind."
     }
   ],
   "gallery": [
