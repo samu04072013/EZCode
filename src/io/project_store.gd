@@ -49,14 +49,15 @@ func save(p: ProjectData, path: String) -> Error:
 
 	var tmp := target + ".tmp"
 	_remove(tmp)
-	var write_err := _write_archive(tmp, p, target)
+	var project_bytes := JSON.stringify(p.to_dict()).to_utf8_buffer()
+	var write_err := _write_archive(tmp, p, target, project_bytes)
 	if write_err != OK:
 		_remove(tmp)
 		if last_error == "":
 			last_error = "Could not write archive (%s)" % error_string(write_err)
 		return write_err
 
-	var verify_err := _verify_archive(tmp, p)
+	var verify_err := _verify_archive(tmp, p, project_bytes)
 	if verify_err != OK:
 		_remove(tmp)
 		if last_error == "":
@@ -127,9 +128,19 @@ func project_info(path: String) -> Dictionary:
 		"broken": true,
 	}
 	var peek := _peek(path)
-	if peek.get("meta", {}).is_empty():
+	var meta: Dictionary = peek.get("meta", {})
+	if meta.is_empty():
+		# Legacy archive with no meta.json: fall back to the document itself.
+		var legacy := _read_archive(path)
+		if not legacy.get("ok", false):
+			return info
+		var doc: ProjectData = legacy["project"]
+		info["ok"] = true
+		info["broken"] = false
+		info["name"] = doc.project_name
+		info["counts"] = _counts(doc)
+		info["summary"] = doc.summary()
 		return info
-	var meta: Dictionary = peek["meta"]
 	info["ok"] = true
 	info["broken"] = false
 	info["name"] = String(meta.get("name", info["name"]))
@@ -254,13 +265,14 @@ func free_space() -> int:
 # Archive writing
 # --------------------------------------------------------------------------
 
-func _write_archive(tmp: String, p: ProjectData, target: String) -> Error:
+func _write_archive(tmp: String, p: ProjectData, target: String, project_bytes: PackedByteArray) -> Error:
 	var zip := ZIPPacker.new()
 	var err := zip.open(tmp)
 	if err != OK:
 		return err
-	var doc := JSON.stringify(p.to_dict())
-	err = _zip_add(zip, PROJECT_ENTRY, doc.to_utf8_buffer())
+	# Fast deflate: a 1 MB project should save in a few hundred ms.
+	zip.set_compression_level(ZIPPacker.COMPRESSION_FAST)
+	err = _zip_add(zip, PROJECT_ENTRY, project_bytes)
 	if err == OK:
 		var meta := _build_meta(p, target)
 		err = _zip_add(zip, META_ENTRY, JSON.stringify(meta, "\t").to_utf8_buffer())
@@ -311,23 +323,31 @@ func _counts(p: ProjectData) -> Dictionary:
 	}
 
 
-## Reads the fresh archive back and compares it with what we meant to save.
-func _verify_archive(tmp: String, p: ProjectData) -> Error:
-	var result := _read_archive(tmp)
-	if not result.get("ok", false):
+## Reads the fresh archive back and checks it byte-for-byte against what we
+## meant to save (no second JSON parse / project rebuild on the save path).
+func _verify_archive(tmp: String, p: ProjectData, expected: PackedByteArray) -> Error:
+	var zip := ZIPReader.new()
+	var err := zip.open(tmp)
+	if err != OK:
+		last_error = "Verification failed: the new archive cannot be reopened."
 		return ERR_FILE_CORRUPT
-	var q: ProjectData = result["project"]
-	if q.project_name != p.project_name:
+	if not zip.file_exists(PROJECT_ENTRY):
+		zip.close()
+		last_error = "Verification failed: project.json is missing."
+		return ERR_FILE_CORRUPT
+	var got := zip.read_file(PROJECT_ENTRY)
+	var meta: Dictionary = {}
+	if zip.file_exists(META_ENTRY):
+		var parsed: Variant = _parse_json(zip.read_file(META_ENTRY).get_string_from_utf8())
+		if parsed is Dictionary:
+			meta = parsed
+	zip.close()
+	if got != expected:
+		last_error = "Verification failed: project.json changed on disk."
+		return ERR_FILE_CORRUPT
+	if String(meta.get("name", "")) != p.project_name:
 		last_error = "Verification failed: project name changed on disk."
 		return ERR_FILE_CORRUPT
-	if q.scripts.size() != p.scripts.size() or q.sprites.size() != p.sprites.size() \
-			or q.sounds.size() != p.sounds.size() or q.graphs.size() != p.graphs.size():
-		last_error = "Verification failed: asset counts changed on disk."
-		return ERR_FILE_CORRUPT
-	for key in p.scripts:
-		if String(q.scripts.get(key, "")) != String(p.scripts[key]):
-			last_error = "Verification failed: script %s changed on disk." % key
-			return ERR_FILE_CORRUPT
 	return OK
 
 
@@ -371,6 +391,10 @@ func _read_archive(path: String) -> Dictionary:
 	var doc: Variant = _parse_json(project_bytes.get_string_from_utf8())
 	if not doc is Dictionary:
 		last_error = "project.json is not valid JSON."
+		return {"ok": false}
+	var shape_error := _validate_document(doc)
+	if shape_error != "":
+		last_error = "project.json is malformed: %s" % shape_error
 		return {"ok": false}
 	var migrated := _migrate_project_dict(doc, meta)
 	var project := ProjectData.new()
@@ -420,6 +444,18 @@ static func _parse_json(text: String) -> Variant:
 	return json.data
 
 
+## Checks the top-level shapes ProjectData.from_dict assigns to typed fields,
+## so a hand-mangled project.json fails with a message instead of a crash.
+static func _validate_document(doc: Dictionary) -> String:
+	for key in ["scripts", "sprites", "sounds", "graphs", "settings"]:
+		if doc.has(key) and not doc[key] is Dictionary:
+			return "'%s' is not an object." % key
+	for key in ["project_name", "entry_script"]:
+		if doc.has(key) and not doc[key] is String:
+			return "'%s' is not text." % key
+	return ""
+
+
 # --------------------------------------------------------------------------
 # Format migration hooks
 # --------------------------------------------------------------------------
@@ -466,9 +502,10 @@ func _restore_integer_fields(doc: Dictionary) -> void:
 			continue
 		s["w"] = int(s.get("w", 0))
 		s["h"] = int(s.get("h", 0))
-		for frame in s.get("frames", []):
-			if frame is Dictionary:
-				frame["duration_ms"] = int(frame.get("duration_ms", 100))
+		if s.get("frames") is Array:
+			for frame in s["frames"]:
+				if frame is Dictionary:
+					frame["duration_ms"] = int(frame.get("duration_ms", 100))
 	var sounds: Dictionary = doc.get("sounds", {}) if doc.get("sounds") is Dictionary else {}
 	for id in sounds:
 		var snd: Variant = sounds[id]
@@ -476,10 +513,12 @@ func _restore_integer_fields(doc: Dictionary) -> void:
 			continue
 		snd["bpm"] = int(snd.get("bpm", 120))
 		snd["steps"] = int(snd.get("steps", 16))
-		for channel in snd.get("channels", []):
-			if not channel is Dictionary:
+		if not snd.get("channels") is Array:
+			continue
+		for channel in snd["channels"]:
+			if not channel is Dictionary or not channel.get("notes") is Array:
 				continue
-			for note in channel.get("notes", []):
+			for note in channel["notes"]:
 				if note is Dictionary:
 					note["step"] = int(note.get("step", 0))
 					note["note"] = int(note.get("note", 0))
@@ -489,10 +528,13 @@ func _restore_integer_fields(doc: Dictionary) -> void:
 		var g: Variant = graphs[id]
 		if not g is Dictionary:
 			continue
-		for node in g.get("nodes", []):
-			if node is Dictionary:
-				node["id"] = int(node.get("id", 0))
-		for c in g.get("connections", []):
+		if g.get("nodes") is Array:
+			for node in g["nodes"]:
+				if node is Dictionary:
+					node["id"] = int(node.get("id", 0))
+		if not g.get("connections") is Array:
+			continue
+		for c in g["connections"]:
 			if c is Dictionary:
 				c["from"] = int(c.get("from", 0))
 				c["from_port"] = int(c.get("from_port", 0))

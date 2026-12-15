@@ -165,6 +165,47 @@ func test_corrupt_archives_return_null_without_crashing() -> void:
 	assert_true(_store.last_error.length() > 0)
 
 
+func test_malformed_document_shapes_fail_cleanly() -> void:
+	var root: String = _store.ensure_sd_root()
+
+	var bad_scripts := root.path_join("bad_scripts.ezp")
+	_write_zip(bad_scripts, {"project.json": JSON.stringify({
+		"format_version": 1, "scripts": [1, 2, 3],
+	})})
+	assert_null(_store.load_project(bad_scripts))
+	assert_true(_store.last_error.to_lower().contains("malformed"), _store.last_error)
+
+	var bad_sprites := root.path_join("bad_sprites.ezp")
+	_write_zip(bad_sprites, {"project.json": JSON.stringify({
+		"format_version": 1, "sprites": "nope",
+	})})
+	assert_null(_store.load_project(bad_sprites))
+
+	# Nested garbage must not crash the integer normalizer.
+	var weird := root.path_join("weird.ezp")
+	_write_zip(weird, {"project.json": JSON.stringify({
+		"format_version": 1,
+		"sprites": {"x": {"w": 8, "h": 8, "frames": "nope"}},
+		"sounds": {"y": {"channels": 7}},
+		"graphs": {"g": {"nodes": "nope", "connections": 5}},
+	})})
+	var q: ProjectData = _store.load_project(weird)
+	assert_not_null(q, "nested garbage is tolerated")
+	if q != null:
+		assert_eq(String(q.sprites["x"]["frames"]), "nope")
+		assert_eq(int(q.sprites["x"]["w"]), 8)
+
+
+func test_legacy_archive_without_meta() -> void:
+	var path: String = _store.ensure_sd_root().path_join("bare.ezp")
+	_write_zip(path, {"project.json": JSON.stringify(ProjectData.new_demo().to_dict())})
+	assert_not_null(_store.load_project(path))
+	var info: Dictionary = _store.project_info(path)
+	assert_true(bool(info["ok"]), "browser falls back to the document")
+	assert_eq(String(info["name"]), "Neon Pong")
+	assert_eq(int(info["counts"]["scripts"]), 2)
+
+
 func test_refuses_unsafe_zip_entries() -> void:
 	var path: String = _store.ensure_sd_root().path_join("evil.ezp")
 	var doc := ProjectData.new_demo().to_dict()

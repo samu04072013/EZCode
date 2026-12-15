@@ -601,7 +601,7 @@ func _new_project() -> void:
 		return
 	var err := _store.save(p, path)
 	if err != OK:
-		App.toast("Could not create project (%s)" % error_string(err))
+		App.toast(_error_text("Could not create project", err))
 		return
 	App.current_path = path
 	App.project_saved.emit(path)
@@ -621,7 +621,7 @@ func _duplicate_selected() -> void:
 	var target := _unique_path(p.project_name)
 	var err := _store.save(p, target)
 	if err != OK:
-		App.toast("Duplicate failed (%s)" % error_string(err))
+		App.toast(_error_text("Duplicate failed", err))
 		return
 	App.toast("Duplicated to %s" % target.get_file())
 	_sel_path = target
@@ -656,7 +656,7 @@ func _do_rename(new_name: String) -> void:
 	var target := _sel_path if same else _unique_path(name)
 	var err := _store.save(p, target)
 	if err != OK:
-		App.toast("Rename failed (%s)" % error_string(err))
+		App.toast(_error_text("Rename failed", err))
 		return
 	if target != _sel_path:
 		DirAccess.remove_absolute(_sel_path)
@@ -689,8 +689,10 @@ func _do_delete() -> void:
 		err = _store.call("delete_project", path)
 	else:
 		err = DirAccess.remove_absolute(path)
+		if FileAccess.file_exists(path + ".bak"):
+			DirAccess.remove_absolute(path + ".bak")
 	if err != OK:
-		App.toast("Delete failed (%s)" % error_string(err))
+		App.toast(_error_text("Delete failed", err))
 		return
 	if App.current_path == path:
 		App.current_path = ""
@@ -717,7 +719,7 @@ func _do_restore(path: String) -> void:
 		return
 	var err := _store.save(p, path)
 	if err != OK:
-		App.toast("Restore failed (%s)" % error_string(err))
+		App.toast(_error_text("Restore failed", err))
 		return
 	App.load_path(path)
 	_refresh_all()
@@ -773,11 +775,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			_hide_modal()
 			get_viewport().set_input_as_handled()
 			return
-	if event.is_action_pressed(&"ui_accept") and _list_has_focus():
-		var owner := get_viewport().gui_get_focus_owner()
-		if owner is Button and not (owner as Button).disabled:
-			(owner as Button).pressed.emit()
-			get_viewport().set_input_as_handled()
 
 
 # --------------------------------------------------------------------------
@@ -852,6 +849,18 @@ static func _sanitize(display_name: String) -> String:
 	while base.contains("__"):
 		base = base.replace("__", "_")
 	return base.trim_prefix("_").trim_suffix("_")
+
+
+func _error_text(prefix: String, err: Error) -> String:
+	var detail := ""
+	if _store != null:
+		for prop in _store.get_property_list():
+			if String(prop.get("name", "")) == "last_error":
+				detail = String(_store.get("last_error"))
+				break
+	if detail == "":
+		detail = error_string(err)
+	return "%s: %s" % [prefix, detail]
 
 
 func _dir_size(path: String) -> int:
