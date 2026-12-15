@@ -6,6 +6,8 @@ func _ready() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	App.set_tool(&"files")
+	if OS.get_environment("PROBE_MODE") == "handheld":
+		App.set_mode(App.MODE_HANDHELD)
 	for i in 8:
 		await get_tree().process_frame
 	await get_tree().process_frame
@@ -26,6 +28,11 @@ func _dump(n: Node, depth: int) -> void:
 			flag += " NEGATIVE"
 		if r.position.x < -1 or r.position.y < -1 or r.end.x > 1281 or r.end.y > 721:
 			flag += " OUT-OF-SCREEN"
+		var parent := c.get_parent()
+		if parent is Control and not (parent as Control).clip_contents:
+			var pr := (parent as Control).get_global_rect()
+			if r.end.x > pr.end.x + 1 or r.end.y > pr.end.y + 1:
+				flag += " OVERFLOWS-PARENT(%s)" % parent.name
 		if c is Label and (c as Label).autowrap_mode == TextServer.AUTOWRAP_OFF:
 			var minsz := c.get_minimum_size()
 			if c.size.x + 1 < minsz.x:

@@ -68,6 +68,7 @@ func _ready() -> void:
 	_editor.grab_focus.call_deferred()
 	if String(App.debug_flags.get("extra", "")) == "keyboard":
 		_open_vk.call_deferred(_editor)
+	_dump_tree.call_deferred()
 
 
 # --------------------------------------------------------------------------
@@ -663,6 +664,33 @@ func _update_lua_status() -> void:
 	if _immediate_output != null and _immediate_output.text == "":
 		_immediate_output.text = "ready" if ready else "Lua runtime not installed"
 		_immediate_output.add_theme_color_override("font_color", ThemeFactory.TEXT_FAINT)
+
+
+func _dump_tree() -> void:
+	for i in 4:
+		await get_tree().process_frame
+	print("DUMP root ", get_path())
+	print("PARENT find_bar=", _find_bar.get_parent().name if _find_bar.get_parent() else "none", " kids=", _find_bar.get_child_count())
+	print("PARENT help_strip=", _help_strip.get_parent().name if _help_strip.get_parent() else "none", " kids=", _help_strip.get_child_count(), " visible=", _help_strip.visible)
+	print("PARENT editor=", _editor.get_parent().name if _editor.get_parent() else "none")
+	_dump_node(self, 0)
+
+
+func _dump_node(n: Node, depth: int) -> void:
+	var pad := "  ".repeat(depth)
+	var info := n.name + " [" + n.get_class() + "]"
+	if n is Control:
+		var c := n as Control
+		info += " vis=%s pos=%s size=%s" % [c.visible, c.position, c.size]
+	if n is Label:
+		info += " text=[" + (n as Label).text + "]"
+	if n is Button:
+		info += " text=[" + (n as Button).text + "]"
+	if n is CodeEdit:
+		info += " caret=%d:%d lines=%d" % [(n as CodeEdit).get_caret_line(), (n as CodeEdit).get_caret_column(), (n as CodeEdit).get_line_count()]
+	print(pad, info)
+	for c in n.get_children():
+		_dump_node(c, depth + 1)
 
 
 func _update_help() -> void:

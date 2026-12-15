@@ -281,3 +281,68 @@ func test_duration_clamped_on_load() -> void:
 	assert_eq(m.load_sprite(d), OK)
 	assert_eq(m.frame_duration(), SpriteModel.MIN_DURATION_MS)
 	assert_eq(m.pixels().size(), 64, "missing pixels padded to w*h")
+
+
+# --------------------------------------------------------------------------
+# View integration (the real scene, mounted headlessly)
+# --------------------------------------------------------------------------
+
+func test_view_scene_edits_project() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	assert_not_null(tree, "expected a SceneTree")
+	if tree == null:
+		return
+	if App.project == null:
+		return
+	var saved_sprites: Dictionary = App.project.sprites.duplicate(true)
+
+	var packed: Resource = load("res://src/assets/sprite_view.tscn")
+	assert_true(packed is PackedScene)
+	if not (packed is PackedScene):
+		return
+	var view: Control = (packed as PackedScene).instantiate()
+	tree.root.add_child(view)
+
+	assert_not_null(view.model, "view loads a sprite from the project")
+	if view.model == null:
+		tree.root.remove_child(view)
+		view.free()
+		return
+	var m: SpriteModel = view.model
+
+	# Paint one pixel through the canvas, then undo it through the view.
+	view.canvas.cursor = Vector2i(0, 0)
+	var before := m.get_pixel(0, 0)
+	view.canvas.color_index = 6
+	view.canvas._press()
+	view.canvas._release()
+	assert_eq(m.get_pixel(0, 0), 6, "canvas press paints")
+	view._undo()
+	assert_eq(m.get_pixel(0, 0), before, "undo restores the pixel")
+
+	# Frame ops from the bottom strip.
+	var frame_count := m.frame_count()
+	view._add_frame()
+	assert_eq(m.frame_count(), frame_count + 1)
+	view._delete_frame()
+	assert_eq(m.frame_count(), frame_count)
+
+	# Palette + tool selection.
+	view._select_color(3)
+	assert_eq(view.color_index, 3)
+	assert_eq(view.palette_grid.selected_index, 3)
+	view._select_tool(PixelCanvas.Tool.FILL)
+	assert_eq(view.canvas.tool, PixelCanvas.Tool.FILL)
+
+	# Sprite list: create and delete a sprite.
+	var sprite_count := App.project.sprites.size()
+	view._new_sprite()
+	assert_eq(App.project.sprites.size(), sprite_count + 1)
+	view._delete_sprite()
+	assert_eq(App.project.sprites.size(), sprite_count)
+	assert_eq(App.project.sprites.size(), saved_sprites.size())
+
+	tree.root.remove_child(view)
+	view.free()
+	App.project.sprites = saved_sprites
+

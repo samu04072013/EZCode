@@ -14,7 +14,6 @@ signal play_toggle_requested
 signal onion_toggle_requested
 signal undo_requested
 signal redo_requested
-signal focus_requested(zone: StringName)
 signal zoom_changed(zoom: float)
 signal frame_step_requested(delta: int)
 
@@ -449,12 +448,7 @@ func _handle_pad(event: InputEventJoypadButton) -> bool:
 	if model == null:
 		return false
 	if event.button_index == JOY_BUTTON_START:
-		if event.pressed:
-			onion_toggle_requested.emit()
-		return true
-	if event.button_index == JOY_BUTTON_BACK:
-		if event.pressed:
-			focus_requested.emit(&"palette")
+		onion_toggle_requested.emit()
 		return true
 	# Shoulders are the fast-move modifier: keep them from cycling tools.
 	if event.is_action(&"tab_prev") or event.is_action(&"tab_next"):
@@ -489,8 +483,22 @@ func _process(delta: float) -> void:
 	if not has_focus() or model == null:
 		return
 	_poll_stick_pan(delta)
+	_poll_triggers(delta)
 	_poll_right_stick(delta)
 	_poll_direction_repeat(delta)
+
+
+func _poll_triggers(delta: float) -> void:
+	var pads := Input.get_connected_joypads()
+	if pads.is_empty():
+		return
+	var pad: int = pads[0]
+	var zl := Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_LEFT)
+	var zr := Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT)
+	if zl > 0.4:
+		_zoom_at(1.0 - 1.5 * delta, size * 0.5)
+	elif zr > 0.4:
+		_zoom_at(1.0 + 1.5 * delta, size * 0.5)
 
 
 func _poll_stick_pan(delta: float) -> void:

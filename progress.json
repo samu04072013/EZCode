@@ -1,9 +1,9 @@
 {
   "title": "EZCode",
   "subtitle": "On-console game studio \u00b7 Godot + Lua \u00b7 built for Switch-class hardware",
-  "updated": "2026-12-15 14:05",
-  "phase": "Builder wave 1+2",
-  "overall_pct": 14,
+  "updated": "2026-12-15 14:30",
+  "phase": "Builders landing",
+  "overall_pct": 18,
   "benchmarks": [
     {
       "name": "SmileBASIC 4",
@@ -20,9 +20,9 @@
     {
       "id": "P1",
       "name": "Shell & layout",
-      "state": "building",
+      "state": "critique",
       "round": 1,
-      "note": "10-foot layout, focus navigation, command palette, UI kit"
+      "note": "Round 1 delivered (149 tests green). Blind round deferred until the content views land."
     },
     {
       "id": "P2",
@@ -103,6 +103,10 @@
     {
       "time": "14:05",
       "text": "Hardware target corrected to Switch 2: 1080p handheld, 1080p-4K TV. Capture harness now renders true 720p/1080p/4K output."
+    },
+    {
+      "time": "14:30",
+      "text": "P1 shell delivered: command palette, focus ring, UI kit, 12 captures. Blind judging deferred until views exist."
     }
   ],
   "gallery": [

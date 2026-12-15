@@ -32,7 +32,7 @@ static func from_dict(id: String, d: Dictionary) -> GraphModel:
 		var type_name := GraphNodeDefs.normalize_type(String(n.get("type", "")))
 		if type_name == "":
 			type_name = "call_lua"
-		var props := _deep(n.get("props", {}))
+		var props: Variant = _deep(n.get("props", {}))
 		if not (props is Dictionary):
 			props = {}
 		# Legacy/demo property names + fill in defaults for missing fields.

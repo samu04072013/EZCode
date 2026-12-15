@@ -39,11 +39,12 @@ instructions and reported as a normal Lua error carrying the source line.
 cd addons/ezlua
 
 # 1. Build godot-cpp once (only when it changes).
+#    deprecated=no is required: see the version note below.
 cd third_party/godot-cpp
-scons -j16 platform=linux target=template_debug
+scons -j16 platform=linux target=template_debug deprecated=no
 cd ../..
 
-# 2. Build the extension.
+# 2. Build the extension (SConstruct defaults deprecated=no).
 scons -j16 platform=linux target=template_debug
 # release: scons -j16 platform=linux target=template_release
 ```
@@ -57,8 +58,13 @@ start.
 There is no `godot-4.7-stable` tag. The vendored checkout is commit
 `5ffd70e` ("Sync with upstream ... 4.7-stable"), whose bundled
 `extension_api.json` is the Godot 4.7 API. Later godot-cpp `master`
-commits target the 4.8 interface and refuse to load on a 4.7 engine
-(`get_godot_version` is missing), which is why we pin this commit.
+commits target the 4.8 interface and refuse to load on a 4.7 engine.
+
+Build with `deprecated=no`: this Godot 4.7.2 binary dropped the deprecated
+`get_godot_version` interface function (it only exposes
+`get_godot_version2`), and godot-cpp otherwise insists on loading every
+function listed in `gdextension_interface.json`. With `deprecated=no`
+godot-cpp uses the modern `get_godot_version2` entry point.
 
 ## Switch port notes
 

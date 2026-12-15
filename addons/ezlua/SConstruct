@@ -12,6 +12,10 @@ supports generating bindings for the Godot 4.7 API via `api_version=4.7`
 """
 
 api_version = ARGUMENTS.get("api_version", "4.7")
+# This Godot 4.7.2 build no longer exposes the deprecated `get_godot_version`
+# interface function (only `get_godot_version2`). godot-cpp skips deprecated
+# interface functions when built with deprecated=no.
+ARGUMENTS.setdefault("deprecated", "no")
 env = SConscript("third_party/godot-cpp/SConstruct", {"api_version": api_version})
 
 env.Append(CPPPATH=["src"])

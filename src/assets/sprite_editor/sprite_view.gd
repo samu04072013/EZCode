@@ -68,6 +68,20 @@ func _process(delta: float) -> void:
 		dur = maxf(0.016, model.frame_duration(_play_frame) / 1000.0)
 
 
+## The minus/select pad button cycles focus between the four work zones so
+## everything is reachable with a controller alone.
+func _input(event: InputEvent) -> void:
+	if _rename_overlay != null and _rename_overlay.visible:
+		return
+	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_BACK:
+		var zones: Array[Control] = [canvas, palette_grid, frame_strip, sprite_list]
+		var focused := get_viewport().gui_get_focus_owner()
+		var idx := zones.find(focused)
+		var next: Control = zones[(idx + 1) % zones.size()] if idx >= 0 else zones[0]
+		next.grab_focus()
+		get_viewport().set_input_as_handled()
+
+
 # --------------------------------------------------------------------------
 # Construction
 # --------------------------------------------------------------------------
@@ -223,14 +237,13 @@ func _build_canvas_column() -> Control:
 	canvas.onion_toggle_requested.connect(_toggle_onion)
 	canvas.undo_requested.connect(_undo)
 	canvas.redo_requested.connect(_redo)
-	canvas.focus_requested.connect(_focus_zone)
 	canvas.zoom_changed.connect(_on_zoom_changed)
 	canvas.frame_step_requested.connect(_step_frame)
 	v.add_child(canvas)
 
 	var hint := Label.new()
 	hint.theme_type_variation = "Faint"
-	hint.text = "A Paint · B Tool · X Play · Start Onion · Back Palette · L/R Fast · Stick Pan"
+	hint.text = "A Paint · B Tool · X Play · Start Onion · Minus Focus · L/R Fast · Stick Pan"
 	hint.clip_text = true
 	v.add_child(hint)
 	return panel
@@ -884,6 +897,8 @@ func _apply_debug_flags() -> void:
 			"onion":
 				_onion_check.button_pressed = true
 				canvas.set_onion(true)
+				if model != null and model.frame_count() > 1:
+					_on_frame_selected(mini(1, model.frame_count() - 1))
 			"32":
 				_size_option.select(2)
 				_on_size_selected(2)

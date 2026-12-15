@@ -35,7 +35,6 @@ var _thumb_big: TextureRect
 var _det_name: Label
 var _det_path: Label
 var _det_counts: GridContainer
-var _det_summary: Label
 var _det_state: Label
 var _det_autosave: Label
 var _save_btn: Button
@@ -195,12 +194,22 @@ func _build_right() -> Control:
 	col.custom_minimum_size = Vector2(332, 0)
 	col.add_theme_constant_override("separation", 12)
 
+	# Details scroll so the column can never push the view past 720p.
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(scroll)
+	var stack := VBoxContainer.new()
+	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stack.add_theme_constant_override("separation", 12)
+	scroll.add_child(stack)
+
 	# Current project card ---------------------------------------------------
 	var card := PanelContainer.new()
 	card.theme_type_variation = "Card"
-	col.add_child(card)
+	stack.add_child(card)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
+	v.add_theme_constant_override("separation", 8)
 	card.add_child(v)
 
 	var tag := Label.new()
@@ -240,25 +249,12 @@ func _build_right() -> Control:
 	_det_counts.add_theme_constant_override("v_separation", 3)
 	v.add_child(_det_counts)
 
-	_det_summary = Label.new()
-	_det_summary.theme_type_variation = "Dim"
-	_det_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(_det_summary)
-
 	_det_state = Label.new()
 	_det_state.theme_type_variation = "Faint"
 	v.add_child(_det_state)
 	_det_autosave = Label.new()
 	_det_autosave.theme_type_variation = "Faint"
 	v.add_child(_det_autosave)
-
-	_save_btn = Button.new()
-	_save_btn.text = "SAVE PROJECT"
-	_save_btn.theme_type_variation = "PrimaryButton"
-	_save_btn.custom_minimum_size = Vector2(0, 54)
-	_save_btn.pressed.connect(_save_now)
-	v.add_child(_save_btn)
-
 	_restore_btn = Button.new()
 	_restore_btn.text = "Restore previous save (.bak)"
 	_restore_btn.theme_type_variation = "GhostButton"
@@ -269,7 +265,7 @@ func _build_right() -> Control:
 	# SD card card -------------------------------------------------------------
 	var card2 := PanelContainer.new()
 	card2.theme_type_variation = "Raised"
-	col.add_child(card2)
+	stack.add_child(card2)
 	var v2 := VBoxContainer.new()
 	v2.add_theme_constant_override("separation", 8)
 	card2.add_child(v2)
@@ -291,9 +287,13 @@ func _build_right() -> Control:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v2.add_child(note)
 
-	var pad := Control.new()
-	pad.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_child(pad)
+	# Big save action pinned at the bottom: always reachable on a controller.
+	_save_btn = Button.new()
+	_save_btn.text = "SAVE PROJECT"
+	_save_btn.theme_type_variation = "PrimaryButton"
+	_save_btn.custom_minimum_size = Vector2(0, 54)
+	_save_btn.pressed.connect(_save_now)
+	col.add_child(_save_btn)
 	return col
 
 
@@ -429,6 +429,7 @@ func _project_row(entry: Dictionary) -> Button:
 	var v := VBoxContainer.new()
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_theme_constant_override("separation", -2)
 	row.add_child(v)
 
@@ -446,11 +447,6 @@ func _project_row(entry: Dictionary) -> Button:
 	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	v.add_child(sub)
-
-	var spacer := Control.new()
-	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(spacer)
 
 	var size := Label.new()
 	size.theme_type_variation = "Faint"
@@ -499,13 +495,10 @@ func _refresh_details() -> void:
 	for child in _det_counts.get_children():
 		_det_counts.remove_child(child)
 		child.queue_free()
-	_count_row("Scripts", p.scripts.size())
-	_count_row("Sprites", p.sprites.size())
-	_count_row("Sounds", p.sounds.size())
-	_count_row("Graphs", p.graphs.size())
-	_count_row("Entry", p.entry_script)
+	_count_row("Scripts · Sprites", "%d · %d" % [p.scripts.size(), p.sprites.size()])
+	_count_row("Sounds · Graphs", "%d · %d" % [p.sounds.size(), p.graphs.size()])
+	_count_row("Entry script", p.entry_script)
 
-	_det_summary.text = p.summary()
 	if App.current_path == "":
 		_det_state.text = "● Not on the SD card yet - Save to write it"
 		_det_state.add_theme_color_override("font_color", ThemeFactory.AMBER)
@@ -831,7 +824,7 @@ func _entry_subtitle(entry: Dictionary) -> String:
 	for key in ["scripts", "sprites", "sounds", "graphs"]:
 		var n := int(counts.get(key, 0))
 		if n > 0:
-			bits.append("%d %s" % [n, key])
+			bits.append("%d %s" % [n, key if n != 1 else key.trim_suffix("s")])
 	if not bits.is_empty():
 		parts.append(" · ".join(bits))
 	if bool(entry.get("broken", false)):

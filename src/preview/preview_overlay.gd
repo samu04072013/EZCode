@@ -63,6 +63,7 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	visible = false
 	_buffer = DrawBuffer.new()
+	z_index = 5000
 	_audio = AudioStreamPlayer.new()
 	_audio.name = "GameAudio"
 	add_child(_audio)
@@ -130,7 +131,7 @@ func _collect_sources() -> Dictionary:
 
 func _build() -> void:
 	var backdrop := ColorRect.new()
-	backdrop.color = Color(ThemeFactory.BG_DEEP, 0.88)
+	backdrop.color = Color(1, 0, 0, 1)
 	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(backdrop)
@@ -599,6 +600,7 @@ func _on_reloaded(elapsed_ms: int, reason: String) -> void:
 func _process(delta: float) -> void:
 	if not visible or _runner == null:
 		return
+	print("[preview] frame visible=", visible, " mod=", modulate.a, " pos=", position, " size=", size)
 	if not _sizes_printed:
 		_sizes_printed = true
 		print("[preview] sizes: margin=", _panel_margin.size, " panel=", _panel.size,
@@ -807,7 +809,7 @@ func _apply_fullscreen() -> void:
 func _show_overlay() -> void:
 	if not visible:
 		visible = true
-	print("[preview] show overlay visible=", visible, " size=", size, " z=", z_index, " parent=", get_parent().name if get_parent() else "none")
+	print("[preview] show overlay visible=", visible, " in_tree_visible=", is_visible_in_tree(), " rect=", get_global_rect(), " z=", z_index)
 	_accum = 0.0
 	_hud_timer = 0.0
 	if _run_button != null and not _run_button.disabled:
@@ -815,6 +817,7 @@ func _show_overlay() -> void:
 
 
 func _hide_overlay() -> void:
+	print("[preview] HIDE called")
 	if _fullscreen:
 		_fullscreen = false
 		_apply_fullscreen()
