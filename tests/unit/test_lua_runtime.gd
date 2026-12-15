@@ -198,6 +198,28 @@ func test_hot_reset() -> void:
 	assert_eq(int(c.get("result")), 2)
 
 
+func test_start_api_callables() -> void:
+	if not _require_runtime():
+		return
+	var hits: Array = []
+	host.stop()
+	host.start({"ping": func(v: Variant) -> void: hits.append(v)})
+	var r: Dictionary = host.run_source("ping(7)")
+	assert_true(bool(r.get("ok")), String(r.get("error")))
+	assert_eq(hits.size(), 1)
+	assert_eq(int(hits[0]), 7)
+
+
+func test_memory_limit() -> void:
+	if not _require_runtime():
+		return
+	host.set_memory_limit_kb(256)
+	var r: Dictionary = host.run_source(
+		"local t = {} for i = 1, 200000 do t[i] = ('x'):rep(100) end")
+	assert_false(bool(r.get("ok")))
+	assert_true(String(r.get("error")).contains("memory"), String(r.get("error")))
+
+
 func test_stats() -> void:
 	if not _require_runtime():
 		return

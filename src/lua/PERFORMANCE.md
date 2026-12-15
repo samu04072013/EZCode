@@ -32,7 +32,51 @@ It measures, through the real `LuaHostImpl` + `LuaVM` GDExtension:
 
 ## Measured results
 
-<!-- RESULTS -->
+### Environment
+
+- Godot 4.7.2 (`4.7.2.stable.gentoo`), headless
+- Lua 5.4 (system `liblua5.4`) through the `ezlua` GDExtension
+- AMD Ryzen 7 7730U (Zen 3, 8C/16T), Linux; Lua runs single-threaded
+- Command: `godot --headless --path . -s src/lua/benchmark.gd`
+
+### Results
+
+| Metric | Value |
+| --- | --- |
+| VM startup (`start()`, 8 VMs) | **0.078 ms** average, 0.17 ms worst |
+| Lua heap, idle VM | **117 KB** |
+| Lua heap, 10k-particle workload | **2.6 MB** (2694.5 KB) |
+| 10k particles, `frame()` (update+draw), 60 frames | **3.4 ms** average, 3.9 ms worst |
+| Frame headroom at 60 fps (desktop) | **79%** of 16.67 ms still free |
+| Lua instructions, 10k-particle frame | **~282k** (16.92M / 60 frames) |
+| 1M-iteration numeric loop | **~18 ms** (~110M Lua instructions/s) |
+| Lua -> GDScript callable crossing (2 args) | **0.5 us** per call |
+| 1000 `print()` lines through the host | **1.69 ms** |
+
+The whole VM boots in well under a millisecond and a 10k-particle
+update+draw frame costs about a fifth of a 60 fps frame on this desktop
+CPU, so the runtime itself is not the bottleneck in the editor loop.
+
+## Switch projections
+
+These are projections, not measurements on console hardware - the
+Switch's CPU is a 4-core ARM Cortex-A57 at ~1 GHz, and Lua is a
+single-threaded interpreter, so only the ~4-8x lower single-core
+performance matters.
+
+| Question | Estimate |
+| --- | --- |
+| 10k particle frame on Switch | ~14-27 ms (assuming 4-8x slower than this Zen 3 core) -> does **not** hold 60 fps, fine for 30 fps |
+| Particles that fit an 8 ms Lua frame | ~3k-5k at 60 fps |
+| Instruction throughput | ~15-30M Lua instructions/s -> 8 ms is ~120k-240k instructions |
+| VM memory | same ~117 KB baseline + the game's own tables; a 64-128 MB cap is plenty in 4 GB |
+| Startup / hot reset | negligible (<1 ms desktop, still well under a frame on Switch) |
+
+Because Switch CPU speed is far below the desktop, the **wall-clock
+budget (8 ms)**, not the instruction cap, is what protects the frame on
+console; the 500k instruction cap is a secondary backstop. Games with
+heavy per-frame scripts should tune with `set_frame_budget()` after
+profiling on hardware.
 
 ## Switch budgets
 

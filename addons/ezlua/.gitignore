@@ -1,5 +1,7 @@
 # Build artifacts (the loadable extension in bin/ is intentionally kept).
 obj/
+*.os
+*.o
 .sconsign.dblite
 third_party/godot-cpp/bin/
 third_party/godot-cpp/obj/
