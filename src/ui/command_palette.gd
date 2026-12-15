@@ -27,9 +27,9 @@ signal closed
 ## Shared widget factory (preloaded so headless runs work without a class-cache rescan).
 const UiKit := preload("res://src/ui/ui_kit.gd")
 
-const ROW_HEIGHT := 68
-const PANEL_WIDTH := 860
-const LIST_HEIGHT := 372
+const ROW_HEIGHT := 40
+const PANEL_WIDTH := 620
+const LIST_HEIGHT := 300
 
 var _commands: Array = []
 var _rows: Array[Button] = []
@@ -139,14 +139,14 @@ func _build() -> void:
 	center.add_child(_panel)
 
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_top", 20)
-	margin.add_theme_constant_override("margin_bottom", 20)
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
 	_panel.add_child(margin)
 
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 14)
+	column.add_theme_constant_override("separation", 10)
 	margin.add_child(column)
 
 	# Header -----------------------------------------------------------------

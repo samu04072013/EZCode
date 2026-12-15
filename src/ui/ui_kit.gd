@@ -149,7 +149,7 @@ static func key_hint_bar(pairs: Array) -> Control:
 			continue
 		var hint := HBoxContainer.new()
 		hint.name = "KeyHint"
-		hint.add_theme_constant_override("separation", 5)
+		hint.add_theme_constant_override("separation", 4)
 		if key != "":
 			hint.add_child(face_button(key) if key.length() == 1 and "ABXY".contains(key) else keycap(key))
 		if text != "":
@@ -215,7 +215,7 @@ static func face_button(text: String) -> PanelContainer:
 			color = ThemeFactory.VIOLET
 		"Y":
 			color = ThemeFactory.AMBER
-	var size := 36
+	var size := 22
 	var button := PanelContainer.new()
 	button.name = "FaceButton"
 	button.custom_minimum_size = Vector2(size, size)

@@ -33,15 +33,18 @@ func test_theme_has_shell_variations() -> void:
 	assert_true(t.has_stylebox("focus", "Button"))
 
 
-func test_couch_first_type_scale() -> void:
+func test_dashboard_density_type_scale() -> void:
+	# Compact, information-dense scale matching the shipped progress.html.
 	var t := ThemeFactory.build()
-	assert_true(t.default_font_size >= 27, "base body text must survive TV distance")
-	assert_true(t.get_font_size("font_size", "RailButton") >= 26, "rail labels >= 26")
-	assert_true(t.get_font_size("font_size", "H2") >= 32, "headings >= 32")
-	assert_true(t.get_font_size("font_size", "Dim") >= 22)
-	assert_true(t.get_font_size("font_size", "Faint") >= 20)
-	assert_true(t.get_font_size("font_size", "CodeEdit") >= 26)
-	assert_true(t.get_constant("line_spacing", "CodeEdit") >= 9, "editor line pitch >= 9")
+	assert_true(t.default_font_size >= 15 and t.default_font_size <= 17, "base body ~15-16px")
+	assert_true(t.get_font_size("font_size", "RailButton") >= 15, "rail labels >= 15")
+	assert_true(t.get_font_size("font_size", "H1") >= 30, "page title >= 30")
+	assert_true(t.get_font_size("font_size", "H2") >= 20, "section headings >= 20")
+	assert_true(t.get_font_size("font_size", "SectionLabel") <= 13, "micro labels <= 13")
+	assert_true(t.get_font_size("font_size", "Dim") >= 12)
+	assert_true(t.get_font_size("font_size", "Faint") >= 11)
+	assert_true(t.get_font_size("font_size", "CodeEdit") >= 15 and t.get_font_size("font_size", "CodeEdit") <= 17)
+	assert_true(t.get_constant("line_spacing", "CodeEdit") >= 2, "editor line pitch >= 2")
 
 
 func test_secondary_text_contrast() -> void:
@@ -68,7 +71,7 @@ func test_focus_ring_is_prominent() -> void:
 	var t := ThemeFactory.build()
 	var focus := t.get_stylebox("focus", "Button") as StyleBoxFlat
 	assert_not_null(focus)
-	assert_true(focus.border_width_left >= 4, "focus ring should be at least 4px")
+	assert_true(focus.border_width_left >= 3, "focus ring should be at least 3px")
 	assert_eq(focus.border_color, Color.WHITE, "focus ring must contrast with mint accents")
 	assert_true(focus.shadow_size > 0, "focus ring should glow")
 
@@ -155,7 +158,7 @@ func test_ui_kit_keycap() -> void:
 func test_ui_kit_face_button() -> void:
 	var button = UIKitScript.face_button("A")
 	assert_true(button is PanelContainer)
-	assert_eq(button.custom_minimum_size, Vector2(36, 36))
+	assert_eq(button.custom_minimum_size, Vector2(22, 22))
 	var label := button.find_child("FaceLabel", true, false) as Label
 	assert_not_null(label)
 	assert_eq(label.text, "A")
@@ -233,7 +236,7 @@ func test_shell_mode_switching_updates_layout() -> void:
 	assert_true(shell._tab_panel.visible)
 	assert_eq(shell._tab_buttons.size(), 5)
 	var tab: Button = shell._tab_buttons[&"code"]
-	assert_true(tab.custom_minimum_size.y >= 64, "handheld tabs should be enlarged")
+	assert_true(tab.custom_minimum_size.y >= 40, "handheld tabs should stay d-pad sized")
 
 	shell._on_mode_changed(&"tv")
 	assert_true(shell._rail_panel.visible)

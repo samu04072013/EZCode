@@ -73,7 +73,7 @@ func _build() -> void:
 	var column := VBoxContainer.new()
 	column.name = "ContextColumn"
 	column.set_anchors_preset(Control.PRESET_FULL_RECT)
-	column.add_theme_constant_override("separation", 12)
+	column.add_theme_constant_override("separation", 8)
 	add_child(column)
 
 	column.add_child(UiKit.section_header("Project"))
@@ -93,7 +93,7 @@ func _build() -> void:
 	_stats = GridContainer.new()
 	_stats.name = "ProjectStats"
 	_stats.columns = 2
-	_stats.add_theme_constant_override("h_separation", 14)
+	_stats.add_theme_constant_override("h_separation", 10)
 	_stats.add_theme_constant_override("v_separation", 2)
 	column.add_child(_stats)
 
@@ -110,7 +110,7 @@ func _build() -> void:
 		var button := Button.new()
 		button.name = "Action_%s" % action_id
 		button.text = label
-		button.custom_minimum_size = Vector2(0, 52)
+		button.custom_minimum_size = Vector2(0, 36)
 		button.focus_mode = Control.FOCUS_ALL
 		button.theme_type_variation = "PrimaryButton" if action_id == &"run" else "GhostButton"
 		button.pressed.connect(func() -> void: action_pressed.emit(action_id))
