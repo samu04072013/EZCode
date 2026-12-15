@@ -104,7 +104,8 @@ def main():
 
     keys_dir = ROOT / ".judge_keys"
     keys_dir.mkdir(exist_ok=True)
-    (keys_dir / f"{out.name}.json").write_text(json.dumps(key, indent=2))
+    key_name = "-".join(out.relative_to(ROOT).parts) if out.is_relative_to(ROOT) else out.name
+    (keys_dir / f"{key_name}.json").write_text(json.dumps(key, indent=2))
 
     table = "\n".join(f"| {l} | {w}x{h} |" for l, w, h in rows)
     notes = f"\n{args.notes}\n" if args.notes else ""
