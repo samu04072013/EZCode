@@ -241,3 +241,30 @@ func test_noise_is_deterministic() -> void:
 	assert_eq(SynthScript.noise_value(0.123), SynthScript.noise_value(0.123))
 	assert_ne(SynthScript.noise_value(0.01), SynthScript.noise_value(0.5))
 	assert_true(SynthScript.noise_value(0.01) >= -1.0 and SynthScript.noise_value(0.01) <= 1.0)
+
+
+func test_synth_renders_held_note_then_silence() -> void:
+	var p := _new_pattern()
+	p.set_note(0, 0, 69, 4, 1.0) # A4, held for 4 steps
+	var s: Node = SynthScript.new()
+	s.pattern = p
+	assert_eq(s.sample_at(0.0), 0.0, "envelope attack starts at zero")
+	var energy := 0.0
+	for i in range(1, 200):
+		energy += absf(s.sample_at(float(i) / 22050.0))
+	assert_gt(energy, 0.0, "the voice produces samples")
+	assert_eq(s.sample_at(0.6), 0.0, "held note has released")
+	s.free()
+
+
+func test_synth_respects_mute() -> void:
+	var p := _new_pattern()
+	p.set_note(0, 0, 69, 4, 1.0)
+	p.toggle_mute(0)
+	var s: Node = SynthScript.new()
+	s.pattern = p
+	var energy := 0.0
+	for i in 200:
+		energy += absf(s.sample_at(float(i) / 22050.0))
+	assert_eq(energy, 0.0, "muted channel is silent")
+	s.free()

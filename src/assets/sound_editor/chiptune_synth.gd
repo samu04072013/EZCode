@@ -54,13 +54,10 @@ func start(from_step := 0) -> void:
 	if pattern == null:
 		return
 	_ensure_player()
-	if _player == null or _playback == null:
+	if _player == null:
 		return
 	if not _player.playing:
 		_player.play()
-		_playback = _player.get_stream_playback() as AudioStreamGeneratorPlayback
-	if _playback == null:
-		return
 	playing = true
 	_time = float(maxi(from_step, 0)) * PatternScript.step_duration(pattern.bpm)
 	_last_step = -1
@@ -98,8 +95,6 @@ func _ensure_player() -> void:
 	_player.stream = gen
 	_player.bus = &"Master"
 	add_child(_player)
-	_player.play()
-	_playback = _player.get_stream_playback() as AudioStreamGeneratorPlayback
 
 
 # --------------------------------------------------------------------------
@@ -107,8 +102,14 @@ func _ensure_player() -> void:
 # --------------------------------------------------------------------------
 
 func _fill_buffer() -> void:
-	if _playback == null or pattern == null:
+	if pattern == null:
 		return
+	if _playback == null:
+		if _player == null or not _player.playing:
+			return
+		_playback = _player.get_stream_playback() as AudioStreamGeneratorPlayback
+		if _playback == null:
+			return
 	var frames := _playback.get_frames_available()
 	if frames <= 0:
 		return
@@ -124,7 +125,7 @@ func _fill_buffer() -> void:
 			else:
 				finished = true
 				break
-		var s := _sample_at(_time)
+		var s := sample_at(_time)
 		_time += 1.0 / MIX_RATE
 		buf[i] = Vector2(s, s)
 	if buf.size() > 0:
@@ -134,7 +135,7 @@ func _fill_buffer() -> void:
 		playback_finished.emit()
 
 
-func _sample_at(t: float) -> float:
+func sample_at(t: float) -> float:
 	if pattern == null:
 		return 0.0
 	var step_len: float = PatternScript.step_duration(pattern.bpm)

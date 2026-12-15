@@ -72,9 +72,9 @@ func _ready() -> void:
 
 	var extra := String(App.debug_flags.get("extra", ""))
 	if extra == "piano":
-		call_deferred("_open_piano")
+		_open_piano()
 	elif extra == "playing":
-		call_deferred("_toggle_play")
+		_toggle_play()
 
 
 # --------------------------------------------------------------------------

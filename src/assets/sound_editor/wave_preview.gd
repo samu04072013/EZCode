@@ -8,7 +8,6 @@ var color := ThemeFactory.MINT
 var active := false
 
 var _phase := 0.0
-var _font: Font = null
 
 
 func _ready() -> void:

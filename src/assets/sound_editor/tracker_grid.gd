@@ -140,7 +140,7 @@ func _gui_input(event: InputEvent) -> void:
 		if event.keycode == KEY_DELETE or event.keycode == KEY_BACKSPACE:
 			cell_cleared.emit(cursor_channel, cursor_step)
 			accept_event()
-		elif event.keycode == KEY_P or event.keycode == KEY_SPACE:
+		elif event.keycode == KEY_P:
 			request_play.emit()
 			accept_event()
 		elif event.keycode == KEY_BRACKETLEFT:
