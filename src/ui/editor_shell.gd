@@ -43,7 +43,7 @@ const OPTIONAL_OVERLAYS := [
 	"res://src/preview/preview_overlay.tscn",
 ]
 
-const RAIL_WIDTH := 216
+const RAIL_WIDTH := 248
 const GAP := 8
 
 var _root: VBoxContainer
@@ -52,6 +52,7 @@ var _status_bar: PanelContainer
 var _content: MarginContainer
 var _content_col: VBoxContainer
 var _content_body: HBoxContainer
+var _workspace_panel: PanelContainer
 var _tool_header: HBoxContainer
 var _tool_icon_slot: HBoxContainer
 var _tool_title: Label
@@ -63,7 +64,6 @@ var _context_panel: Control
 var _rail_panel: PanelContainer
 var _rail: VBoxContainer
 var _rail_menu: Button
-var _rail_footer: Label
 var _tab_panel: PanelContainer
 var _tabs: HBoxContainer
 var _logo: Control
@@ -93,7 +93,6 @@ var _last_focus: Control
 var _rail_buttons := {}
 var _rail_accents := {}
 var _rail_titles := {}
-var _rail_hints := {}
 var _rail_counts := {}
 var _tab_buttons := {}
 var _tab_accents := {}
@@ -195,14 +194,26 @@ func _build() -> void:
 	_view_slot.name = "ViewSlot"
 	_view_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_view_slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_content_body.add_child(_view_slot)
+
+	# The workspace is the hero: one bounded, bordered region that dominates
+	# the frame. Tool header, context panel and footer stay subordinate.
+	_workspace_panel = PanelContainer.new()
+	_workspace_panel.name = "WorkspacePanel"
+	_workspace_panel.theme_type_variation = "Workspace"
+	_workspace_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_workspace_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# Keep tool canvases inside the hero region: several views draw beyond
+	# their own rect (graph edges, tracker grid), which otherwise bleeds
+	# under the context panel and hides the workspace border.
+	_workspace_panel.clip_contents = true
+	_workspace_panel.add_child(_view_slot)
+	_content_body.add_child(_workspace_panel)
 
 	_context_panel = ContextPanelScript.new()
 	_context_panel.name = "ContextPanel"
-	_context_panel.custom_minimum_size = Vector2(272, 0)
+	_context_panel.custom_minimum_size = Vector2(264, 0)
 	_context_panel.hints_changed.connect(_set_hints)
 	_context_panel.action_pressed.connect(_on_context_action)
-	_context_panel.file_opened.connect(_on_context_file)
 	_content_body.add_child(_context_panel)
 
 	_tab_panel = PanelContainer.new()
@@ -245,7 +256,7 @@ func _build_tool_header() -> Control:
 	_tool_header = HBoxContainer.new()
 	_tool_header.name = "ToolHeader"
 	_tool_header.add_theme_constant_override("separation", 10)
-	_tool_header.custom_minimum_size = Vector2(0, 40)
+	_tool_header.custom_minimum_size = Vector2(0, 52)
 
 	_tool_icon_slot = HBoxContainer.new()
 	_tool_icon_slot.name = "ToolIconSlot"
@@ -277,7 +288,7 @@ func _build_tool_header() -> Control:
 
 	var divider := VSeparator.new()
 	divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	divider.custom_minimum_size = Vector2(2, 18)
+	divider.custom_minimum_size = Vector2(2, 30)
 	divider.modulate = Color(1, 1, 1, 0.6)
 	_tool_header.add_child(divider)
 
@@ -300,7 +311,7 @@ func _refresh_tool_header(id: StringName) -> void:
 	for child in _tool_icon_slot.get_children():
 		_tool_icon_slot.remove_child(child)
 		child.queue_free()
-	_tool_icon_slot.add_child(UiKit.tool_icon(id, def.accent, 22))
+	_tool_icon_slot.add_child(UiKit.tool_icon(id, def.accent, 30))
 	_tool_title.text = String(def.label)
 	_tool_sub.text = String(def.hint).to_upper()
 	_tool_context.text = _context_for_tool(id)
@@ -333,8 +344,8 @@ func _build_topbar() -> Control:
 	bar.theme_type_variation = "Toolbar"
 
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 16)
-	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_left", 20)
+	margin.add_theme_constant_override("margin_right", 20)
 	margin.add_theme_constant_override("margin_top", 8)
 	margin.add_theme_constant_override("margin_bottom", 8)
 	bar.add_child(margin)
@@ -347,23 +358,24 @@ func _build_topbar() -> Control:
 	_logo = PanelContainer.new()
 	_logo.name = "BrandLogo"
 	_logo.theme_type_variation = "Logo"
-	_logo.custom_minimum_size = Vector2(34, 34)
+	_logo.custom_minimum_size = Vector2(48, 48)
 	_logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var logo_label := Label.new()
 	logo_label.text = "EZ"
 	logo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	logo_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	logo_label.add_theme_color_override("font_color", ThemeFactory.INK)
-	logo_label.add_theme_font_size_override("font_size", 14)
+	logo_label.add_theme_font_size_override("font_size", 20)
 	_logo.add_child(logo_label)
 	row.add_child(_logo)
 
 	_brand_box = VBoxContainer.new()
-	_brand_box.add_theme_constant_override("separation", -2)
+	_brand_box.add_theme_constant_override("separation", -4)
 	_brand_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_brand_title = Label.new()
 	_brand_title.text = "EZCode"
 	_brand_title.theme_type_variation = "Brand"
+	_brand_title.add_theme_font_size_override("font_size", 34)
 	_brand_box.add_child(_brand_title)
 	_project_label = Label.new()
 	_project_label.text = "Neon Pong"
@@ -381,7 +393,7 @@ func _build_topbar() -> Control:
 	_save_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_save_label = Label.new()
 	_save_label.theme_type_variation = "Faint"
-	_save_label.add_theme_font_size_override("font_size", 12)
+	_save_label.add_theme_font_size_override("font_size", 20)
 	_save_chip.add_child(_save_label)
 	row.add_child(_save_chip)
 
@@ -424,7 +436,7 @@ func _build_topbar() -> Control:
 	_run_button.theme_type_variation = "PrimaryButton"
 	_run_button.text = "Run"
 	_run_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_run_button.custom_minimum_size = Vector2(104, 0)
+	_run_button.custom_minimum_size = Vector2(140, 0)
 	_run_button.tooltip_text = "Run the project (Y / F5)"
 	_run_button.pressed.connect(_on_run_pressed)
 	row.add_child(_run_button)
@@ -439,16 +451,16 @@ func _mode_button(text: String, pressed: bool) -> Button:
 	b.toggle_mode = true
 	b.button_pressed = pressed
 	b.focus_mode = Control.FOCUS_ALL
-	b.custom_minimum_size = Vector2(44 if text == "TV" else 86, 28)
+	b.custom_minimum_size = Vector2(56 if text == "TV" else 116, 48)
 	return b
 
 
 func _build_rail() -> void:
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 12)
-	margin.add_theme_constant_override("margin_right", 12)
-	margin.add_theme_constant_override("margin_top", 16)
-	margin.add_theme_constant_override("margin_bottom", 12)
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 10)
 	_rail_panel.add_child(margin)
 
 	_rail = VBoxContainer.new()
@@ -478,11 +490,6 @@ func _build_rail() -> void:
 	_rail.add_child(_rail_menu)
 	_bind_hints(_rail_menu, [["A", "Open commands"]])
 
-	_rail_footer = Label.new()
-	_rail_footer.text = "Godot 4.7 · Lua 5.4"
-	_rail_footer.theme_type_variation = "Faint"
-	_rail_footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_rail.add_child(_rail_footer)
 
 
 func _rail_item(id: StringName) -> Button:
@@ -494,7 +501,7 @@ func _rail_item(id: StringName) -> Button:
 	b.toggle_mode = true
 	b.button_group = _tool_group
 	b.focus_mode = Control.FOCUS_ALL
-	b.custom_minimum_size = Vector2(0, 64)
+	b.custom_minimum_size = Vector2(0, 68)
 	b.tooltip_text = String(def.hint)
 	b.pressed.connect(func() -> void: App.set_tool(tool_id))
 	_apply_selected_style(b, def.accent)
@@ -503,8 +510,8 @@ func _rail_item(id: StringName) -> Button:
 	var margin := MarginContainer.new()
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 10)
-	margin.add_theme_constant_override("margin_right", 10)
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 12)
 	b.add_child(margin)
 
 	var row := HBoxContainer.new()
@@ -515,13 +522,13 @@ func _rail_item(id: StringName) -> Button:
 	var accent := ColorRect.new()
 	accent.color = def.accent
 	accent.modulate = Color(1, 1, 1, 0.35)
-	accent.custom_minimum_size = Vector2(4, 0)
+	accent.custom_minimum_size = Vector2(5, 0)
 	accent.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(accent)
 	_rail_accents[id] = accent
 
-	var icon := UiKit.tool_icon(id, def.accent, 26)
+	var icon := UiKit.tool_icon(id, def.accent, 32)
 	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(icon)
 
@@ -533,18 +540,10 @@ func _rail_item(id: StringName) -> Button:
 
 	var title := Label.new()
 	title.text = String(def.label)
-	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_font_size_override("font_size", 28)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(title)
 	_rail_titles[id] = title
-
-	var hint := Label.new()
-	hint.text = String(def.hint)
-	hint.theme_type_variation = "Faint"
-	hint.add_theme_font_size_override("font_size", 14)
-	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(hint)
-	_rail_hints[id] = hint
 
 	var grow := Control.new()
 	grow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -554,7 +553,7 @@ func _rail_item(id: StringName) -> Button:
 	var count := Label.new()
 	count.text = ""
 	count.theme_type_variation = "Faint"
-	count.add_theme_font_size_override("font_size", 14)
+	count.add_theme_font_size_override("font_size", 22)
 	count.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	count.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(count)
@@ -590,10 +589,10 @@ func _apply_selected_style(button: Button, accent: Color) -> void:
 
 func _build_tabs() -> void:
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 10)
-	margin.add_theme_constant_override("margin_right", 10)
-	margin.add_theme_constant_override("margin_top", 6)
-	margin.add_theme_constant_override("margin_bottom", 6)
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 8)
+	margin.add_theme_constant_override("margin_bottom", 8)
 	_tab_panel.add_child(margin)
 
 	_tabs = HBoxContainer.new()
@@ -626,14 +625,14 @@ func _build_tabs() -> void:
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
 		row.add_theme_constant_override("separation", GAP)
 		inner.add_child(row)
-		var icon := UiKit.tool_icon(id, def.accent, 18)
+		var icon := UiKit.tool_icon(id, def.accent, 26)
 		icon.modulate = Color(1, 1, 1, 0.5)
 		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(icon)
 		_tab_accents[id] = icon
 		var label := Label.new()
 		label.text = String(def.label)
-		label.add_theme_font_size_override("font_size", 18)
+		label.add_theme_font_size_override("font_size", 26)
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(label)
 		_tab_labels[id] = label
@@ -647,10 +646,10 @@ func _build_statusbar() -> Control:
 	bar.name = "StatusBar"
 	bar.theme_type_variation = "StatusBar"
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 14)
-	margin.add_theme_constant_override("margin_right", 14)
-	margin.add_theme_constant_override("margin_top", 3)
-	margin.add_theme_constant_override("margin_bottom", 3)
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 2)
+	margin.add_theme_constant_override("margin_bottom", 4)
 	bar.add_child(margin)
 
 	var row := HBoxContainer.new()
@@ -687,7 +686,7 @@ func _build_statusbar() -> Control:
 	_help_button.name = "HelpButton"
 	_help_button.theme_type_variation = "GhostButton"
 	_help_button.text = "?"
-	_help_button.custom_minimum_size = Vector2(28, 22)
+	_help_button.custom_minimum_size = Vector2(48, 48)
 	_help_button.tooltip_text = "Command palette (Start / F10)"
 	_help_button.pressed.connect(_toggle_palette)
 	row.add_child(_help_button)
@@ -695,7 +694,7 @@ func _build_statusbar() -> Control:
 
 	_fps_label = Label.new()
 	_fps_label.theme_type_variation = "Faint"
-	_fps_label.custom_minimum_size = Vector2(56, 0)
+	_fps_label.custom_minimum_size = Vector2(72, 0)
 	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(_fps_label)
 	return bar
@@ -802,10 +801,10 @@ func _on_mode_changed(mode: StringName) -> void:
 	if _mode_handheld != null:
 		_mode_handheld.set_pressed_no_signal(handheld)
 	if _content != null:
-		_content.add_theme_constant_override("margin_left", 16 if handheld else 24)
-		_content.add_theme_constant_override("margin_right", 16 if handheld else 24)
-		_content.add_theme_constant_override("margin_top", 12 if handheld else 16)
-		_content.add_theme_constant_override("margin_bottom", 12 if handheld else 16)
+		_content.add_theme_constant_override("margin_left", 16 if handheld else 20)
+		_content.add_theme_constant_override("margin_right", 16 if handheld else 20)
+		_content.add_theme_constant_override("margin_top", 10 if handheld else 12)
+		_content.add_theme_constant_override("margin_bottom", 10 if handheld else 12)
 	if _toast_margin != null:
 		_toast_margin.add_theme_constant_override("margin_bottom", 96 if handheld else 52)
 	_apply_mode_layout(handheld)
@@ -825,18 +824,18 @@ func _on_mode_changed(mode: StringName) -> void:
 func _apply_mode_layout(handheld: bool) -> void:
 	for tool_id in _tab_buttons:
 		var b: Button = _tab_buttons[tool_id]
-		b.custom_minimum_size = Vector2(0, 76 if handheld else 64)
+		b.custom_minimum_size = Vector2(0, 112 if handheld else 96)
 		if _tab_labels.has(tool_id):
 			(_tab_labels[tool_id] as Label).add_theme_font_size_override(
-				"font_size", 19 if handheld else 18)
+				"font_size", 27 if handheld else 26)
 	if _mode_tv != null:
-		_mode_tv.custom_minimum_size = Vector2(48 if handheld else 44, 34 if handheld else 28)
+		_mode_tv.custom_minimum_size = Vector2(60, 48)
 	if _mode_handheld != null:
-		_mode_handheld.custom_minimum_size = Vector2(100 if handheld else 86, 34 if handheld else 28)
+		_mode_handheld.custom_minimum_size = Vector2(124, 48)
 	if _menu_button != null:
-		_menu_button.custom_minimum_size = Vector2(0, 34 if handheld else 0)
+		_menu_button.custom_minimum_size = Vector2(0, 48)
 	if _help_button != null:
-		_help_button.custom_minimum_size = Vector2(36 if handheld else 28, 28 if handheld else 22)
+		_help_button.custom_minimum_size = Vector2(52, 48)
 
 
 ## Hints shown when nothing more specific is focused.
@@ -911,8 +910,6 @@ func _refresh_project_labels() -> void:
 	_brand_box.visible = true
 	# Without the wordmark the project name carries the header on its own.
 	_project_label.theme_type_variation = "Title" if blind else "Faint"
-	if _rail_footer != null:
-		_rail_footer.visible = not blind
 	_refresh_rail_counts()
 
 
@@ -949,14 +946,6 @@ func _on_context_action(id: StringName) -> void:
 			_toggle_palette()
 		&"mode":
 			App.toggle_mode()
-
-
-func _on_context_file(name: String) -> void:
-	var source := ""
-	if App.project != null:
-		source = String(App.project.scripts.get(name, ""))
-	var lines := source.count("\n") + (0 if source.ends_with("\n") else 1)
-	App.set_status("%s · %d lines" % [name, lines])
 
 
 func _refresh_save_label() -> void:

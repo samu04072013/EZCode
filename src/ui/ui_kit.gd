@@ -151,7 +151,7 @@ static func key_hint_bar(pairs: Array) -> Control:
 		hint.name = "KeyHint"
 		hint.add_theme_constant_override("separation", 5)
 		if key != "":
-			hint.add_child(keycap(key))
+			hint.add_child(face_button(key) if key.length() == 1 and "ABXY".contains(key) else keycap(key))
 		if text != "":
 			var label := Label.new()
 			label.name = "HintLabel"
@@ -188,7 +188,7 @@ static func accent_dot(color: Color, size: int = 8) -> Control:
 	return dot
 
 
-## Single keycap chip ("A", "F10", "L/R"); handy when composing custom hint rows.
+## Single keycap chip ("F10", "L/R", "Start"); handy when composing hint rows.
 static func keycap(text: String) -> PanelContainer:
 	var cap := PanelContainer.new()
 	cap.name = "Keycap"
@@ -200,6 +200,45 @@ static func keycap(text: String) -> PanelContainer:
 	label.theme_type_variation = "KeycapLabel"
 	cap.add_child(label)
 	return cap
+
+
+## Round controller face-button glyph (A / B / X / Y) with a role color, the
+## console-native counterpart of a keycap.
+static func face_button(text: String) -> PanelContainer:
+	var color := ThemeFactory.TEXT_DIM
+	match text:
+		"A":
+			color = ThemeFactory.MINT
+		"B":
+			color = ThemeFactory.PINK
+		"X":
+			color = ThemeFactory.VIOLET
+		"Y":
+			color = ThemeFactory.AMBER
+	var size := 36
+	var button := PanelContainer.new()
+	button.name = "FaceButton"
+	button.custom_minimum_size = Vector2(size, size)
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(color, 0.16)
+	box.border_color = Color(color, 0.65)
+	box.set_border_width_all(2)
+	box.set_corner_radius_all(size / 2)
+	box.content_margin_left = 0
+	box.content_margin_right = 0
+	box.content_margin_top = 0
+	box.content_margin_bottom = 0
+	button.add_theme_stylebox_override("panel", box)
+	var label := Label.new()
+	label.name = "FaceLabel"
+	label.text = text
+	label.theme_type_variation = "KeycapLabel"
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_color_override("font_color", color)
+	button.add_child(label)
+	return button
 
 
 ## Consistent vector icon for a tool ("code", "graph", "sprite", "sound",

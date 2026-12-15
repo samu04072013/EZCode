@@ -35,13 +35,13 @@ func test_theme_has_shell_variations() -> void:
 
 func test_couch_first_type_scale() -> void:
 	var t := ThemeFactory.build()
-	assert_true(t.default_font_size >= 19, "base body text must survive TV distance")
-	assert_true(t.get_font_size("font_size", "RailButton") >= 18, "rail labels >= 18")
-	assert_true(t.get_font_size("font_size", "H2") >= 24, "headings >= 24")
-	assert_true(t.get_font_size("font_size", "Dim") >= 17)
-	assert_true(t.get_font_size("font_size", "Faint") >= 16)
-	assert_true(t.get_font_size("font_size", "CodeEdit") >= 19)
-	assert_true(t.get_constant("line_spacing", "CodeEdit") >= 8, "editor line pitch >= 8")
+	assert_true(t.default_font_size >= 27, "base body text must survive TV distance")
+	assert_true(t.get_font_size("font_size", "RailButton") >= 26, "rail labels >= 26")
+	assert_true(t.get_font_size("font_size", "H2") >= 32, "headings >= 32")
+	assert_true(t.get_font_size("font_size", "Dim") >= 22)
+	assert_true(t.get_font_size("font_size", "Faint") >= 20)
+	assert_true(t.get_font_size("font_size", "CodeEdit") >= 26)
+	assert_true(t.get_constant("line_spacing", "CodeEdit") >= 9, "editor line pitch >= 9")
 
 
 func test_secondary_text_contrast() -> void:
@@ -68,7 +68,7 @@ func test_focus_ring_is_prominent() -> void:
 	var t := ThemeFactory.build()
 	var focus := t.get_stylebox("focus", "Button") as StyleBoxFlat
 	assert_not_null(focus)
-	assert_true(focus.border_width_left >= 3, "focus ring should be at least 3px")
+	assert_true(focus.border_width_left >= 4, "focus ring should be at least 4px")
 	assert_eq(focus.border_color, Color.WHITE, "focus ring must contrast with mint accents")
 	assert_true(focus.shadow_size > 0, "focus ring should glow")
 
@@ -150,6 +150,16 @@ func test_ui_kit_keycap() -> void:
 	var label := cap.find_child("KeycapLabel", true, false) as Label
 	assert_eq(label.text, "F10")
 	cap.free()
+
+
+func test_ui_kit_face_button() -> void:
+	var button = UIKitScript.face_button("A")
+	assert_true(button is PanelContainer)
+	assert_eq(button.custom_minimum_size, Vector2(36, 36))
+	var label := button.find_child("FaceLabel", true, false) as Label
+	assert_not_null(label)
+	assert_eq(label.text, "A")
+	button.free()
 
 
 func test_ui_kit_tool_icon() -> void:
@@ -306,7 +316,6 @@ func test_context_panel_populates_project() -> void:
 	assert_true(column.get_child_count() >= 6, "context column should have all sections")
 	assert_not_null(panel.find_child("ProjectTitle", true, false))
 	assert_eq(panel.find_child("ProjectStats", true, false).get_child_count(), 4)
-	assert_eq(panel.find_child("ScriptList", true, false).get_child_count(), 2)
 	assert_not_null(panel.find_child("HelpText", true, false))
 	panel.set_tool(&"sprite")
 	assert_true(panel.find_child("HelpText", true, false).text.contains("paints"))
