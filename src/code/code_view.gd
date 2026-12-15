@@ -72,7 +72,6 @@ func _ready() -> void:
 			_open_vk.call_deferred(_editor)
 		"palette":
 			_open_palette.call_deferred()
-			_probe.call_deferred()
 		"complete":
 			_demo_complete.call_deferred()
 
@@ -362,6 +361,18 @@ func _status_label(text: String) -> Label:
 func _build_overlay() -> void:
 	_overlay = PanelContainer.new()
 	_overlay.theme_type_variation = "Raised"
+	var box := StyleBoxFlat.new()
+	box.bg_color = ThemeFactory.PANEL_3
+	box.set_corner_radius_all(12)
+	box.set_border_width_all(1)
+	box.border_color = ThemeFactory.LINE
+	box.content_margin_left = 14
+	box.content_margin_right = 14
+	box.content_margin_top = 10
+	box.content_margin_bottom = 10
+	box.shadow_color = Color(0, 0, 0, 0.45)
+	box.shadow_size = 10
+	_overlay.add_theme_stylebox_override("panel", box)
 	_overlay.visible = false
 	_overlay.z_index = 30
 	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -742,24 +753,18 @@ func _force_autocomplete() -> void:
 		entries, _caret_overlay_pos(), 380)
 
 
-func _probe() -> void:
-	for i in 5:
-		await get_tree().process_frame
-	print("PROBE mode=", _overlay_mode, " visible=", _overlay.visible, " rect=", _overlay.get_global_rect(), " z=", _overlay.z_index, " modulate=", _overlay.modulate, " rows=", _overlay_rows.size())
-
-
 func _caret_overlay_pos() -> Vector2:
 	var p := _editor.global_position + _editor.get_caret_draw_pos() - global_position
 	return Vector2(p.x, p.y + 24)
 
 
-## Screenshot hook (--extra=complete): park the caret after "pri" in the
-## first print call and open the completion popup.
+## Screenshot hook (--extra=complete): park the caret after the first
+## letter of the first print call and open the completion popup.
 func _demo_complete() -> void:
 	var idx := _editor.text.find("print")
 	if idx < 0:
 		return
-	var before := _editor.text.substr(0, idx + 3)
+	var before := _editor.text.substr(0, idx + 1)
 	var line := before.count("\n")
 	var col := before.length() - before.rfind("\n") - 1
 	_editor.set_caret_line(line)
