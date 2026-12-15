@@ -167,24 +167,36 @@
   ],
   "gallery": [
     {
-      "img": "evidence/round-00/smoke_tv.png",
-      "caption": "EZCode shell baseline - TV mode"
+      "img": "evidence/build/p1/tv_code.png",
+      "caption": "Final shell - TV mode"
     },
     {
-      "img": "evidence/round-00/smoke_handheld.png",
-      "caption": "EZCode shell baseline - handheld mode"
+      "img": "evidence/build/p1/handheld_code.png",
+      "caption": "Final shell - handheld mode"
     },
     {
-      "img": "reference/raw/smilebasic/eshop_gallery_2.jpg",
-      "caption": "Reference: SmileBASIC 4 editor with software keyboard"
+      "img": "evidence/build/p2/code_keyboard.png",
+      "caption": "Lua editor + controller keyboard"
     },
     {
-      "img": "reference/raw/pico8/p8_tracker.gif",
-      "caption": "Reference: PICO-8 SFX tracker"
+      "img": "evidence/build/p3/graph_trace.png",
+      "caption": "Logic graph - trace mode with inline values"
     },
     {
-      "img": "evidence/round-00/scale_1920x1080.png",
-      "caption": "Shell rendered at 1080p - Switch 2 handheld target"
+      "img": "evidence/build/p4a/sprite_tv.png",
+      "caption": "Sprite editor"
+    },
+    {
+      "img": "evidence/build/p4b/sound_tv.png",
+      "caption": "Chiptune tracker"
+    },
+    {
+      "img": "evidence/build/p5/files_tv.png",
+      "caption": "Project browser on the SD card"
+    },
+    {
+      "img": "evidence/build/p6/preview_tv.png",
+      "caption": "Preview + hot reload"
     }
   ]
 }
