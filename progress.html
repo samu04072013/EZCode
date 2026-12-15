@@ -23,7 +23,7 @@
   .updated { color:var(--dim); font:12px ui-monospace, monospace; }
   .bar { height:10px; background:#0c1220; border:1px solid var(--line); border-radius:999px;
     margin:26px 0 8px; overflow:hidden; }
-  .bar > i { display:block; height:100%; width:3%; border-radius:999px;
+  .bar > i { display:block; height:100%; width:14%; border-radius:999px;
     background:linear-gradient(90deg, var(--mint), var(--cyan)); }
   .barlabel { display:flex; justify-content:space-between; color:var(--dim); font:12px ui-monospace, monospace; }
   h2 { font-size:13px; letter-spacing:2px; text-transform:uppercase; color:var(--dim); margin:44px 0 14px; }
@@ -62,13 +62,13 @@
       <div class="sub">On-console game studio · Godot + Lua · built for Switch-class hardware</div>
     </div>
     <div style="display:flex;align-items:center;gap:14px">
-      <span class="updated">updated 2026-12-15 13:10</span>
-      <span class="phase">Foundation</span>
+      <span class="updated">updated 2026-12-15 13:55</span>
+      <span class="phase">Builder wave 1+2</span>
     </div>
   </header>
 
   <div class="bar"><i></i></div>
-  <div class="barlabel"><span>overall progress</span><span>3%</span></div>
+  <div class="barlabel"><span>overall progress</span><span>14%</span></div>
 
   <h2>Pieces</h2>
   <div class="pieces">
@@ -76,60 +76,76 @@
       <div class="prow"><span class="pid">P1</span>
         <span class="pstate">building</span><span class="rnd">R1</span></div>
       <div class="pname">Shell &amp; layout</div>
-      <div class="pnote">Foundation committed; builder wave 1 starting</div>
+      <div class="pnote">10-foot layout, focus navigation, command palette, UI kit</div>
     </div>
-    <div class="piece" style="--c:#5b657f">
+    <div class="piece" style="--c:#ffc857">
       <div class="prow"><span class="pid">P2</span>
-        <span class="pstate">queued</span></div>
+        <span class="pstate">building</span><span class="rnd">R1</span></div>
       <div class="pname">Lua code editor</div>
-      <div class="pnote">Awaiting builder</div>
+      <div class="pnote">Highlighting, autocomplete, virtual keyboard, immediate mode</div>
     </div>
-    <div class="piece" style="--c:#5b657f">
+    <div class="piece" style="--c:#ffc857">
       <div class="prow"><span class="pid">P3</span>
-        <span class="pstate">queued</span></div>
+        <span class="pstate">building</span><span class="rnd">R1</span></div>
       <div class="pname">Node graph</div>
-      <div class="pnote">Awaiting builder</div>
+      <div class="pnote">GraphEdit canvas, node palette, Lua codegen</div>
     </div>
-    <div class="piece" style="--c:#5b657f">
+    <div class="piece" style="--c:#ffc857">
       <div class="prow"><span class="pid">P4</span>
-        <span class="pstate">queued</span></div>
+        <span class="pstate">building</span><span class="rnd">R1</span></div>
       <div class="pname">Sprite &amp; sound tools</div>
-      <div class="pnote">Awaiting builder</div>
+      <div class="pnote">Two builders: pixel canvas + chiptune tracker</div>
     </div>
-    <div class="piece" style="--c:#5b657f">
+    <div class="piece" style="--c:#ffc857">
       <div class="prow"><span class="pid">P5</span>
-        <span class="pstate">queued</span></div>
+        <span class="pstate">building</span><span class="rnd">R1</span></div>
       <div class="pname">Save / load SD</div>
-      <div class="pnote">Awaiting builder</div>
+      <div class="pnote">Atomic .ezp storage, project browser, autosave</div>
     </div>
-    <div class="piece" style="--c:#5b657f">
+    <div class="piece" style="--c:#ffc857">
       <div class="prow"><span class="pid">P6</span>
-        <span class="pstate">queued</span></div>
+        <span class="pstate">building</span><span class="rnd">R1</span></div>
       <div class="pname">Preview &amp; hot reload</div>
-      <div class="pnote">Awaiting builder</div>
+      <div class="pnote">Game viewport, perf HUD, hot reload, error console</div>
     </div>
-    <div class="piece" style="--c:#5b657f">
+    <div class="piece" style="--c:#ffc857">
       <div class="prow"><span class="pid">P7</span>
-        <span class="pstate">queued</span></div>
+        <span class="pstate">building</span><span class="rnd">R1</span></div>
       <div class="pname">Lua runtime &amp; perf</div>
-      <div class="pnote">Awaiting builder</div>
+      <div class="pnote">GDExtension Lua 5.4 VM, sandbox, instruction budget</div>
     </div></div>
 
   <h2>Benchmarks</h2>
   <div class="benches">
     <div class="bench" style="--c:#5ed4ff">
       <div class="bname">SmileBASIC 4</div>
-      <div class="bdetail">Reference screenshots / footage: gathering</div>
+      <div class="bdetail">11 verified Switch reference files (editor + keyboard, tool screens, works grid) + manual notes</div>
     </div>
     <div class="bench" style="--c:#5ed4ff">
       <div class="bname">PICO-8</div>
-      <div class="bdetail">Reference screenshots / footage: gathering</div>
+      <div class="bdetail">12 verified reference files (SFX tracker, SPLORE, sprite flags, console, keyconfig) + manual notes</div>
     </div></div>
 
   <h2>Timeline</h2>
-  <ul class="events"><li><span class="etime">13:03</span><span>Reference researcher fanned out for real SmileBASIC 4 / PICO-8 footage.</span></li><li><span class="etime">13:02</span><span>Foundation written: project skeleton, shared data model, theme, shell, test + capture harness.</span></li><li><span class="etime">13:00</span><span>Environment verified: Godot 4.7.2, Lua 5.4, GPU display, 16 cores.</span></li></ul>
+  <ul class="events"><li><span class="etime">13:50</span><span>Live progress page opened in the browser; baselines captured for TV and handheld modes.</span></li><li><span class="etime">13:32</span><span>Blind judging pipeline written (tools/blind_set.py): images normalized, shuffled A/B/C, keys kept out of the critic&#x27;s folder.</span></li><li><span class="etime">13:30</span><span>8 builders fanned out: shell, code editor, graph, sprite, sound, save/load, preview, Lua runtime.</span></li><li><span class="etime">13:25</span><span>Contracts frozen (docs/CONTRACTS.md); overlay mount point added to the shell.</span></li><li><span class="etime">13:20</span><span>24 verified SmileBASIC 4 / PICO-8 screenshots and animations landed in reference/ with SOURCES.md + NOTES.md.</span></li><li><span class="etime">13:03</span><span>Reference researcher fanned out for real SmileBASIC 4 / PICO-8 footage.</span></li><li><span class="etime">13:02</span><span>Foundation written: project skeleton, shared data model, theme, shell, test + capture harness.</span></li><li><span class="etime">13:00</span><span>Environment verified: Godot 4.7.2, Lua 5.4 + headers, GPU display, 16 cores, network.</span></li></ul>
 
-  
+  <section><h2>Screens</h2><div class="gallery">
+    <figure class="shot">
+      <img src="evidence/round-00/smoke_tv.png" alt="EZCode shell baseline - TV mode" loading="lazy">
+      <figcaption>EZCode shell baseline - TV mode</figcaption>
+    </figure>
+    <figure class="shot">
+      <img src="evidence/round-00/smoke_handheld.png" alt="EZCode shell baseline - handheld mode" loading="lazy">
+      <figcaption>EZCode shell baseline - handheld mode</figcaption>
+    </figure>
+    <figure class="shot">
+      <img src="reference/raw/smilebasic/eshop_gallery_2.jpg" alt="Reference: SmileBASIC 4 editor with software keyboard" loading="lazy">
+      <figcaption>Reference: SmileBASIC 4 editor with software keyboard</figcaption>
+    </figure>
+    <figure class="shot">
+      <img src="reference/raw/pico8/p8_tracker.gif" alt="Reference: PICO-8 SFX tracker" loading="lazy">
+      <figcaption>Reference: PICO-8 SFX tracker</figcaption>
+    </figure></div></section>
 
   <footer>EZCode · Godot + Lua · page auto-refreshes every 8s · generated from progress.json</footer>
 </main>

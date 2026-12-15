@@ -1,26 +1,36 @@
 {
   "title": "EZCode",
   "subtitle": "On-console game studio · Godot + Lua · built for Switch-class hardware",
-  "updated": "2026-12-15 13:10",
-  "phase": "Foundation",
-  "overall_pct": 3,
+  "updated": "2026-12-15 13:55",
+  "phase": "Builder wave 1+2",
+  "overall_pct": 14,
   "benchmarks": [
-    {"name": "SmileBASIC 4", "detail": "Reference screenshots / footage: gathering", "state": "research"},
-    {"name": "PICO-8", "detail": "Reference screenshots / footage: gathering", "state": "research"}
+    {"name": "SmileBASIC 4", "detail": "11 verified Switch reference files (editor + keyboard, tool screens, works grid) + manual notes", "state": "research"},
+    {"name": "PICO-8", "detail": "12 verified reference files (SFX tracker, SPLORE, sprite flags, console, keyconfig) + manual notes", "state": "research"}
   ],
   "pieces": [
-    {"id": "P1", "name": "Shell & layout", "state": "building", "round": 1, "note": "Foundation committed; builder wave 1 starting"},
-    {"id": "P2", "name": "Lua code editor", "state": "queued", "round": 0, "note": "Awaiting builder"},
-    {"id": "P3", "name": "Node graph", "state": "queued", "round": 0, "note": "Awaiting builder"},
-    {"id": "P4", "name": "Sprite & sound tools", "state": "queued", "round": 0, "note": "Awaiting builder"},
-    {"id": "P5", "name": "Save / load SD", "state": "queued", "round": 0, "note": "Awaiting builder"},
-    {"id": "P6", "name": "Preview & hot reload", "state": "queued", "round": 0, "note": "Awaiting builder"},
-    {"id": "P7", "name": "Lua runtime & perf", "state": "queued", "round": 0, "note": "Awaiting builder"}
+    {"id": "P1", "name": "Shell & layout", "state": "building", "round": 1, "note": "10-foot layout, focus navigation, command palette, UI kit"},
+    {"id": "P2", "name": "Lua code editor", "state": "building", "round": 1, "note": "Highlighting, autocomplete, virtual keyboard, immediate mode"},
+    {"id": "P3", "name": "Node graph", "state": "building", "round": 1, "note": "GraphEdit canvas, node palette, Lua codegen"},
+    {"id": "P4", "name": "Sprite & sound tools", "state": "building", "round": 1, "note": "Two builders: pixel canvas + chiptune tracker"},
+    {"id": "P5", "name": "Save / load SD", "state": "building", "round": 1, "note": "Atomic .ezp storage, project browser, autosave"},
+    {"id": "P6", "name": "Preview & hot reload", "state": "building", "round": 1, "note": "Game viewport, perf HUD, hot reload, error console"},
+    {"id": "P7", "name": "Lua runtime & perf", "state": "building", "round": 1, "note": "GDExtension Lua 5.4 VM, sandbox, instruction budget"}
   ],
   "events": [
-    {"time": "13:00", "text": "Environment verified: Godot 4.7.2, Lua 5.4, GPU display, 16 cores."},
+    {"time": "13:00", "text": "Environment verified: Godot 4.7.2, Lua 5.4 + headers, GPU display, 16 cores, network."},
     {"time": "13:02", "text": "Foundation written: project skeleton, shared data model, theme, shell, test + capture harness."},
-    {"time": "13:03", "text": "Reference researcher fanned out for real SmileBASIC 4 / PICO-8 footage."}
+    {"time": "13:03", "text": "Reference researcher fanned out for real SmileBASIC 4 / PICO-8 footage."},
+    {"time": "13:20", "text": "24 verified SmileBASIC 4 / PICO-8 screenshots and animations landed in reference/ with SOURCES.md + NOTES.md."},
+    {"time": "13:25", "text": "Contracts frozen (docs/CONTRACTS.md); overlay mount point added to the shell."},
+    {"time": "13:30", "text": "8 builders fanned out: shell, code editor, graph, sprite, sound, save/load, preview, Lua runtime."},
+    {"time": "13:32", "text": "Blind judging pipeline written (tools/blind_set.py): images normalized, shuffled A/B/C, keys kept out of the critic's folder."},
+    {"time": "13:50", "text": "Live progress page opened in the browser; baselines captured for TV and handheld modes."}
   ],
-  "gallery": []
+  "gallery": [
+    {"img": "evidence/round-00/smoke_tv.png", "caption": "EZCode shell baseline - TV mode"},
+    {"img": "evidence/round-00/smoke_handheld.png", "caption": "EZCode shell baseline - handheld mode"},
+    {"img": "reference/raw/smilebasic/eshop_gallery_2.jpg", "caption": "Reference: SmileBASIC 4 editor with software keyboard"},
+    {"img": "reference/raw/pico8/p8_tracker.gif", "caption": "Reference: PICO-8 SFX tracker"}
+  ]
 }
