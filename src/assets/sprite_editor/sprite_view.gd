@@ -33,6 +33,7 @@ var _duration_spin: SpinBox
 var _total_label: Label
 var _onion_check: CheckBox
 var _play_button: Button
+var _frame_add_button: Button
 # Toolbar.
 var _tool_buttons: Array[Button] = []
 var _size_option: OptionButton
@@ -80,6 +81,14 @@ func _input(event: InputEvent) -> void:
 		var next: Control = zones[(idx + 1) % zones.size()] if idx >= 0 else zones[0]
 		next.grab_focus()
 		get_viewport().set_input_as_handled()
+		return
+	# B/Esc anywhere in the view returns focus to the canvas (where B then
+	# cancels or cycles tools).
+	if event.is_action_pressed(&"btn_cancel"):
+		var focused := get_viewport().gui_get_focus_owner()
+		if focused != null and focused != canvas and is_ancestor_of(focused):
+			canvas.grab_focus()
+			get_viewport().set_input_as_handled()
 
 
 # --------------------------------------------------------------------------
@@ -243,7 +252,7 @@ func _build_canvas_column() -> Control:
 
 	var hint := Label.new()
 	hint.theme_type_variation = "Faint"
-	hint.text = "A Paint · B Tool · X Play · Start Onion · Minus Focus · L/R Fast · Stick Pan"
+	hint.text = "A Paint · B Tool · X Play · Start Onion · Minus Focus · L/R Fast · L3/R3 Undo · Stick Pan"
 	hint.clip_text = true
 	v.add_child(hint)
 	return panel
@@ -302,6 +311,7 @@ func _build_sidebar() -> Control:
 	sprite_list.custom_minimum_size = Vector2(0, 96)
 	sprite_list.fixed_icon_size = Vector2i(28, 28)
 	sprite_list.icon_mode = ItemList.ICON_MODE_LEFT
+	_style_item_list(sprite_list)
 	sprite_list.item_selected.connect(_on_sprite_selected)
 	sprite_list.item_activated.connect(_on_sprite_selected)
 	list_v.add_child(sprite_list)
@@ -325,6 +335,32 @@ func _small(text: String, cb: Callable) -> Button:
 	return b
 
 
+func _box(bg: Color, radius := 8, border := Color.TRANSPARENT, bw := 0) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.set_corner_radius_all(radius)
+	s.set_border_width_all(bw)
+	s.border_color = border
+	s.content_margin_left = 8
+	s.content_margin_right = 8
+	s.content_margin_top = 3
+	s.content_margin_bottom = 3
+	return s
+
+
+func _style_item_list(list: ItemList) -> void:
+	list.add_theme_stylebox_override("panel", _box(ThemeFactory.BG_DEEP, 8, ThemeFactory.LINE, 1))
+	list.add_theme_stylebox_override("selected", _box(Color(ThemeFactory.MINT, 0.14), 6, ThemeFactory.MINT, 1))
+	list.add_theme_stylebox_override("selected_focus", _box(Color(ThemeFactory.MINT, 0.2), 6, ThemeFactory.MINT, 2))
+	list.add_theme_stylebox_override("hovered", _box(ThemeFactory.PANEL_2, 6))
+	list.add_theme_stylebox_override("focus", _box(Color(0, 0, 0, 0), 8, ThemeFactory.PINK, 1))
+	list.add_theme_color_override("font_color", ThemeFactory.TEXT_DIM)
+	list.add_theme_color_override("font_selected_color", ThemeFactory.TEXT)
+	list.add_theme_color_override("font_hovered_color", ThemeFactory.TEXT)
+	list.add_theme_font_size_override("font_size", 14)
+	list.add_theme_constant_override("v_separation", 2)
+
+
 func _build_frames_panel() -> Control:
 	var panel := _panel(10, 8)
 	var row := HBoxContainer.new()
@@ -336,6 +372,7 @@ func _build_frames_panel() -> Control:
 	frame_strip.custom_minimum_size = Vector2(0, 82)
 	frame_strip.frame_selected.connect(_on_frame_selected)
 	frame_strip.cancel_requested.connect(func() -> void: canvas.grab_focus())
+	frame_strip.focus_actions_requested.connect(func() -> void: _frame_add_button.grab_focus())
 	row.add_child(frame_strip)
 
 	var col := VBoxContainer.new()
@@ -387,7 +424,8 @@ func _build_frames_panel() -> Control:
 	var ops := HBoxContainer.new()
 	ops.add_theme_constant_override("separation", 4)
 	col.add_child(ops)
-	ops.add_child(_small("+ Add", _add_frame))
+	_frame_add_button = _small("+ Add", _add_frame)
+	ops.add_child(_frame_add_button)
 	ops.add_child(_small("Dup", _duplicate_frame))
 	ops.add_child(_small("Del", _delete_frame))
 	ops.add_child(_small("◀", _move_frame_left))
@@ -867,22 +905,6 @@ func _refresh_undo_buttons() -> void:
 
 
 # --------------------------------------------------------------------------
-# Focus zones
-# --------------------------------------------------------------------------
-
-func _focus_zone(zone: StringName) -> void:
-	match zone:
-		&"palette":
-			palette_grid.grab_focus()
-		&"frames":
-			frame_strip.grab_focus()
-		&"sprites":
-			sprite_list.grab_focus()
-		_:
-			canvas.grab_focus()
-
-
-# --------------------------------------------------------------------------
 # Capture hooks (--extra=...)
 # --------------------------------------------------------------------------
 
@@ -916,6 +938,8 @@ func _apply_debug_flags() -> void:
 					_onion_check.button_pressed = true
 					canvas.set_onion(true)
 					_after_frame_op()
+			"rename":
+				_open_rename()
 
 
 ## A small animated mascot used only for screenshot evidence (never saved

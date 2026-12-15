@@ -181,10 +181,6 @@ func get_pixel(x: int, y: int, frame := -1) -> int:
 	return int(pixels(frame)[y * width + x])
 
 
-func color_index(y: int, x: int, frame := -1) -> int:
-	return get_pixel(x, y, frame)
-
-
 func frame_duration(frame := -1) -> int:
 	var i := frame_index(frame)
 	return int(frames[i]["duration_ms"]) if i >= 0 else DEFAULT_DURATION_MS

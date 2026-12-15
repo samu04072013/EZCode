@@ -16,6 +16,8 @@ const GraphCompiler := preload("res://src/preview/graph_compiler.gd")
 const FRAME_STEP := 1.0 / 60.0
 const CONSOLE_MAX_LINES := 200
 const HUD_REFRESH := 0.12
+## Integer zoom steps offered by the Zoom button: auto-fit then 1x..6x.
+const ZOOM_STEPS: Array[int] = [0, 1, 2, 3, 4, 6]
 
 var _runner
 var _buffer
@@ -30,6 +32,7 @@ var _side: Control
 var _footer: Control
 var _game_frame: PanelContainer
 var _caption: HBoxContainer
+var _caption_left: Label
 var _main_row: HBoxContainer
 var _full_hint: Label
 var _title: Label
@@ -43,6 +46,8 @@ var _step_button: Button
 var _reload_button: Button
 var _full_button: Button
 var _auto_button: Button
+var _zoom_button: Button
+var _zoom_index := 0
 var _hot_label: Label
 var _hud_labels := {}
 var _perf_note: Label
@@ -55,7 +60,6 @@ var _hot_timer: Timer
 var _accum := 0.0
 var _hud_timer := 0.0
 var _fullscreen := false
-var _sizes_printed := false
 
 
 func _ready() -> void:
@@ -63,7 +67,6 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	visible = false
 	_buffer = DrawBuffer.new()
-	z_index = 5000
 	_audio = AudioStreamPlayer.new()
 	_audio.name = "GameAudio"
 	add_child(_audio)
@@ -72,7 +75,6 @@ func _ready() -> void:
 	_connect_app()
 	_update_status_chip()
 	_update_buttons()
-	print("[preview] ready extra=", App.debug_flags.get("extra", ""))
 	if String(App.debug_flags.get("extra", "")) == "preview":
 		call_deferred("_start_preview")
 
@@ -131,7 +133,7 @@ func _collect_sources() -> Dictionary:
 
 func _build() -> void:
 	var backdrop := ColorRect.new()
-	backdrop.color = Color(1, 0, 0, 1)
+	backdrop.color = Color(ThemeFactory.BG_DEEP, 0.88)
 	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(backdrop)
@@ -234,7 +236,15 @@ func _build_header() -> Control:
 func _refresh_mode_label() -> void:
 	if _mode_label == null:
 		return
-	_mode_label.text = "HANDHELD · 720p" if App.mode == App.MODE_HANDHELD else "TV · 1080p upscale"
+	# Always derive the size from the live viewport - the app may run at
+	# 720p, 1080p or 4K, so no resolution is ever hardcoded.
+	var mode_text := "HANDHELD" if App.mode == App.MODE_HANDHELD else "TV"
+	_mode_label.text = "%s · %s" % [mode_text, _viewport_text()]
+
+
+func _viewport_text() -> String:
+	var vp := get_viewport_rect().size
+	return "%d×%d" % [int(vp.x), int(vp.y)]
 
 
 func _build_game_area() -> PanelContainer:
@@ -256,10 +266,9 @@ func _build_game_area() -> PanelContainer:
 	inner.add_child(_canvas)
 
 	_caption = HBoxContainer.new()
-	var left := Label.new()
-	left.text = "640 × 360 logical · pixel-perfect"
-	left.theme_type_variation = "Faint"
-	_caption.add_child(left)
+	_caption_left = Label.new()
+	_caption_left.theme_type_variation = "Faint"
+	_caption.add_child(_caption_left)
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_caption.add_child(gap)
@@ -268,7 +277,18 @@ func _build_game_area() -> PanelContainer:
 	right.theme_type_variation = "Faint"
 	_caption.add_child(right)
 	inner.add_child(_caption)
+	_update_caption()
 	return frame
+
+
+## The 640x360 logical screen is always integer-scaled; the caption reports
+## the scale actually in use so it stays truthful at 720p, 1080p and 4K.
+func _update_caption() -> void:
+	if _caption_left == null or _canvas == null:
+		return
+	var factor: int = _canvas.scale_factor()
+	var mode := "auto" if _canvas.fixed_scale == 0 else "locked"
+	_caption_left.text = "640×360 logical · %dx %s · pixel-perfect" % [factor, mode]
 
 
 func _build_side() -> Control:
@@ -326,11 +346,8 @@ func _build_toolbar() -> Control:
 	_auto_button.focus_mode = Control.FOCUS_ALL
 	_auto_button.toggled.connect(_on_auto_toggled)
 	auto_row.add_child(_auto_button)
-	var auto_hint := Label.new()
-	auto_hint.text = "hot reload on save"
-	auto_hint.theme_type_variation = "Faint"
-	auto_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	auto_row.add_child(auto_hint)
+	_zoom_button = _tool_button("Zoom auto", "GhostButton", _cycle_zoom)
+	auto_row.add_child(_zoom_button)
 	v.add_child(auto_row)
 	return panel
 
@@ -371,7 +388,8 @@ func _build_hud() -> Control:
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 2)
-	for pair in [["FPS", "fps"], ["FRAME", "frame"], ["LUA", "lua"], ["MEM", "mem"]]:
+	for pair in [["FPS", "fps"], ["FRAME", "frame"], ["LUA", "lua"], ["MEM", "mem"],
+			["VIEW", "view"], ["ZOOM", "zoom"]]:
 		var key := Label.new()
 		key.text = String(pair[0])
 		key.theme_type_variation = "Faint"
@@ -432,7 +450,7 @@ func _build_console() -> Control:
 func _build_footer() -> Control:
 	var row := HBoxContainer.new()
 	var hint := Label.new()
-	hint.text = "F5 Run · F6 Stop · P Pause · N Step · R Reload · F11 Fullscreen"
+	hint.text = "F5 Run · F6 Stop · P Pause · N Step · R Reload · Z Zoom · F11 Fullscreen"
 	hint.theme_type_variation = "Faint"
 	row.add_child(hint)
 	var gap := Control.new()
@@ -451,8 +469,6 @@ func _build_footer() -> Control:
 
 
 func _start_preview() -> void:
-	print("[preview] start called")
-	print("[preview] before show visible=", visible, " size=", size, " children=", get_child_count())
 	_show_overlay()
 	if _runner.is_active():
 		_reload("run")
@@ -504,6 +520,20 @@ func _step_frame() -> void:
 	if _runner.step(FRAME_STEP):
 		_canvas.queue_redraw()
 		_update_hud()
+
+
+func _cycle_zoom() -> void:
+	_zoom_index = (_zoom_index + 1) % ZOOM_STEPS.size()
+	_canvas.fixed_scale = ZOOM_STEPS[_zoom_index]
+	_zoom_button.text = "Zoom %s" % _zoom_label()
+	_update_caption()
+	_canvas.queue_redraw()
+	_update_hud()
+
+
+func _zoom_label() -> String:
+	var step: int = ZOOM_STEPS[_zoom_index]
+	return "auto" if step == 0 else "%dx" % step
 
 
 func _on_auto_toggled(on: bool) -> void:
@@ -600,13 +630,6 @@ func _on_reloaded(elapsed_ms: int, reason: String) -> void:
 func _process(delta: float) -> void:
 	if not visible or _runner == null:
 		return
-	print("[preview] frame visible=", visible, " mod=", modulate.a, " pos=", position, " size=", size)
-	if not _sizes_printed:
-		_sizes_printed = true
-		print("[preview] sizes: margin=", _panel_margin.size, " panel=", _panel.size,
-				" row=", _main_row.size, " frame=", _game_frame.size,
-				" canvas=", _canvas.size, " side=", _side.size,
-				" header=", _header.size, " footer=", _footer.size)
 	if _runner.is_running():
 		_accum += minf(delta, 0.25)
 		var steps := 0
@@ -632,6 +655,11 @@ func _update_hud() -> void:
 	var lua_ms := float(st.get("lua_ms", 0.0))
 	_set_hud("lua", "%.2f ms" % lua_ms)
 	_set_hud("mem", "%d KB" % int(st.get("memory_kb", 0)))
+	_set_hud("view", _viewport_text())
+	var factor: int = _canvas.scale_factor() if _canvas != null else 1
+	var zoom_mode := " auto" if _canvas != null and _canvas.fixed_scale == 0 else ""
+	_set_hud("zoom", "%dx%s" % [factor, zoom_mode])
+	_refresh_mode_label()
 	if _hud_labels.has("lua"):
 		var color := ThemeFactory.MINT
 		if lua_ms > 12.0:
@@ -799,6 +827,7 @@ func _apply_fullscreen() -> void:
 	if _game_frame != null:
 		_game_frame.add_theme_stylebox_override("panel",
 				_neon_box(0, 0) if on else _neon_box(2, 12))
+	_update_caption()
 
 
 # --------------------------------------------------------------------------
@@ -809,7 +838,6 @@ func _apply_fullscreen() -> void:
 func _show_overlay() -> void:
 	if not visible:
 		visible = true
-	print("[preview] show overlay visible=", visible, " in_tree_visible=", is_visible_in_tree(), " rect=", get_global_rect(), " z=", z_index)
 	_accum = 0.0
 	_hud_timer = 0.0
 	if _run_button != null and not _run_button.disabled:
@@ -817,7 +845,6 @@ func _show_overlay() -> void:
 
 
 func _hide_overlay() -> void:
-	print("[preview] HIDE called")
 	if _fullscreen:
 		_fullscreen = false
 		_apply_fullscreen()
@@ -856,6 +883,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 			KEY_F11:
 				_toggle_fullscreen()
+				get_viewport().set_input_as_handled()
+			KEY_Z:
+				_cycle_zoom()
 				get_viewport().set_input_as_handled()
 
 

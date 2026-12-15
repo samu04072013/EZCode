@@ -96,8 +96,11 @@ void LuaVM::_budget_hook(lua_State *p_L, lua_Debug *p_ar) {
 	if (over) {
 		vm->_budget_hit = true;
 		vm->_budget_hits++;
-		luaL_error(p_L, "instruction budget exceeded (%lld instructions)",
-				(long long)vm->_instruction_budget);
+		luaL_where(p_L, 0);
+		lua_pushfstring(p_L, "instruction budget exceeded (%d instructions)",
+				(int)vm->_instruction_budget);
+		lua_concat(p_L, 2);
+		lua_error(p_L);
 	}
 }
 

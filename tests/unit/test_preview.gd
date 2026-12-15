@@ -8,6 +8,7 @@ const Runner := preload("res://src/preview/preview_runner.gd")
 const DrawBuffer := preload("res://src/preview/draw_buffer.gd")
 const GameAPI := preload("res://src/preview/game_api.gd")
 const GraphCompiler := preload("res://src/preview/graph_compiler.gd")
+const CanvasNode := preload("res://src/preview/game_canvas.gd")
 
 
 ## Minimal LuaHost stand-in that records the calls the runner makes.
@@ -336,3 +337,22 @@ func test_graph_compiler_guards_cycles() -> void:
 	var code: String = GraphCompiler.compile(graph, "loop")
 	assert_true(code.contains("max depth"), "cycle should be cut")
 	assert_true(code.length() < 20000)
+
+
+# --------------------------------------------------------------------------
+# Canvas scaling (Switch 2: 1080p handheld, TV 1080p..4K)
+# --------------------------------------------------------------------------
+
+func test_canvas_integer_scaling_and_zoom() -> void:
+	var canvas = CanvasNode.new()
+	canvas.size = Vector2(1280, 720)
+	assert_eq(canvas.scale_factor(), 2, "720p viewport fits 640x360 twice")
+	canvas.size = Vector2(1920, 1080)
+	assert_eq(canvas.scale_factor(), 3, "1080p viewport fits 640x360 three times")
+	canvas.size = Vector2(3840, 2160)
+	assert_eq(canvas.scale_factor(), 6, "4K viewport fits 640x360 six times")
+	canvas.size = Vector2(800, 500)
+	assert_eq(canvas.scale_factor(), 1)
+	canvas.fixed_scale = 4
+	assert_eq(canvas.scale_factor(), 4, "explicit 4x zoom wins over auto-fit")
+	canvas.free()

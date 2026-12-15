@@ -320,6 +320,24 @@ func test_view_scene_edits_project() -> void:
 	view._undo()
 	assert_eq(m.get_pixel(0, 0), before, "undo restores the pixel")
 
+	# Real controller event path through the viewport.
+	view.canvas.grab_focus()
+	var start_cursor: Vector2i = view.canvas.cursor
+	_push_joy(tree, JOY_BUTTON_DPAD_RIGHT, true)
+	_push_joy(tree, JOY_BUTTON_DPAD_RIGHT, false)
+	assert_eq(view.canvas.cursor.x, start_cursor.x + 1, "d-pad moves the pixel cursor")
+	var before_accept := m.get_pixel(view.canvas.cursor.x, view.canvas.cursor.y)
+	_push_joy(tree, JOY_BUTTON_B, true)
+	_push_joy(tree, JOY_BUTTON_B, false)
+	assert_ne(m.get_pixel(view.canvas.cursor.x, view.canvas.cursor.y), before_accept,
+			"accept paints through the joypad path")
+	view._undo()
+	var tool_before: int = view.canvas.tool
+	_push_joy(tree, JOY_BUTTON_A, true)
+	_push_joy(tree, JOY_BUTTON_A, false)
+	assert_eq(view.canvas.tool, (tool_before + 1) % PixelCanvas.TOOL_COUNT,
+			"cancel cycles the tool")
+
 	# Frame ops from the bottom strip.
 	var frame_count := m.frame_count()
 	view._add_frame()
@@ -327,12 +345,48 @@ func test_view_scene_edits_project() -> void:
 	view._delete_frame()
 	assert_eq(m.frame_count(), frame_count)
 
+	# Line tool through the canvas: anchor, move, commit.
+	view._select_tool(PixelCanvas.Tool.LINE)
+	view.canvas.cursor = Vector2i(0, 0)
+	var before_line := m.get_pixel(3, 3)
+	view.canvas._press()
+	view.canvas._move_cursor(Vector2i(3, 3))
+	view.canvas._press()
+	assert_eq(m.get_pixel(3, 3), view.color_index, "line tool paints the end point")
+	view._undo()
+	assert_eq(m.get_pixel(3, 3), before_line, "whole line undone in one step")
+
+	# Playback preview.
+	view._start_play()
+	assert_true(view._playing, "playback starts")
+	view._stop_play()
+	assert_false(view._playing, "playback stops")
+
+	# Duration edit.
+	view._on_frame_selected(0)
+	view._on_duration_changed(250)
+	assert_eq(m.frame_duration(), 250)
+
 	# Palette + tool selection.
 	view._select_color(3)
 	assert_eq(view.color_index, 3)
 	assert_eq(view.palette_grid.selected_index, 3)
 	view._select_tool(PixelCanvas.Tool.FILL)
 	assert_eq(view.canvas.tool, PixelCanvas.Tool.FILL)
+
+	# Rename through the dialog.
+	var old_id: String = view.current_id
+	view._rename_overlay.visible = true
+	view._rename_edit.text = old_id + "_renamed"
+	view._confirm_rename()
+	assert_true(App.project.sprites.has(old_id + "_renamed"), "rename writes the project")
+
+	# Duplicate then delete the copy.
+	var after_rename_count := App.project.sprites.size()
+	view._duplicate_sprite()
+	assert_eq(App.project.sprites.size(), after_rename_count + 1)
+	view._delete_sprite()
+	assert_eq(App.project.sprites.size(), after_rename_count)
 
 	# Sprite list: create and delete a sprite.
 	var sprite_count := App.project.sprites.size()
@@ -345,4 +399,11 @@ func test_view_scene_edits_project() -> void:
 	tree.root.remove_child(view)
 	view.free()
 	App.project.sprites = saved_sprites
+
+
+func _push_joy(tree: SceneTree, button: int, pressed: bool) -> void:
+	var ev := InputEventJoypadButton.new()
+	ev.button_index = button
+	ev.pressed = pressed
+	tree.root.push_input(ev)
 

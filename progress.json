@@ -1,9 +1,9 @@
 {
   "title": "EZCode",
   "subtitle": "On-console game studio \u00b7 Godot + Lua \u00b7 built for Switch-class hardware",
-  "updated": "2026-12-15 14:30",
+  "updated": "2026-12-15 16:10",
   "phase": "Builders landing",
-  "overall_pct": 18,
+  "overall_pct": 30,
   "benchmarks": [
     {
       "name": "SmileBASIC 4",
@@ -34,23 +34,23 @@
     {
       "id": "P3",
       "name": "Node graph",
-      "state": "building",
+      "state": "critique",
       "round": 1,
-      "note": "GraphEdit canvas, node palette, Lua codegen"
+      "note": "Round 1 delivered: GraphEdit canvas, typed ports, inspector, Lua codegen (executed with real lua5.4). Blind critic running."
     },
     {
       "id": "P4",
       "name": "Sprite & sound tools",
       "state": "building",
       "round": 1,
-      "note": "Two builders: pixel canvas + chiptune tracker"
+      "note": "Sound editor delivered (tracker, synth, piano entry). Sprite editor still building."
     },
     {
       "id": "P5",
       "name": "Save / load SD",
-      "state": "building",
+      "state": "critique",
       "round": 1,
-      "note": "Atomic .ezp storage, project browser, autosave"
+      "note": "Round 1 delivered: .ezp zip store, atomic saves + backup, project browser, autosave. 153 tests green."
     },
     {
       "id": "P6",
@@ -107,6 +107,14 @@
     {
       "time": "14:30",
       "text": "P1 shell delivered: command palette, focus ring, UI kit, 12 captures. Blind judging deferred until views exist."
+    },
+    {
+      "time": "15:05",
+      "text": "P5 delivered: SD-card project store with atomic saves, browser UI and autosave; full suite green."
+    },
+    {
+      "time": "16:10",
+      "text": "P3 logic graph and P4b sound tracker delivered; blind critic rounds started for P3, P4b and P5."
     }
   ],
   "gallery": [

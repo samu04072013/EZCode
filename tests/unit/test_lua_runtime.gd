@@ -133,9 +133,9 @@ func test_frame_calls_start_update_draw() -> void:
 		return
 	var r: Dictionary = host.run_source(
 		"counts = {start = 0, update = 0, draw = 0, dt = 0}\n" +
-		"function start() counts.start += 1 end\n" +
-		"function update(dt) counts.update += 1; counts.dt = dt end\n" +
-		"function draw(dt) counts.draw += 1 end\n" +
+		"function start() counts.start = counts.start + 1 end\n" +
+		"function update(dt) counts.update = counts.update + 1; counts.dt = dt end\n" +
+		"function draw(dt) counts.draw = counts.draw + 1 end\n" +
 		"function get_counts() return counts end")
 	assert_true(bool(r.get("ok")), String(r.get("error")))
 	host.frame(0.5)

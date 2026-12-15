@@ -18,8 +18,10 @@ const RUNTIME_NAME := "lua5.4-gdextension"
 const DEFAULT_INSTRUCTION_BUDGET := 1_000_000
 const DEFAULT_TIME_BUDGET_MS := 500.0
 ## One preview frame at 60 fps: must fit in the frame, with headroom for
-## Godot itself. Tuned on the benchmark (see PERFORMANCE.md).
-const DEFAULT_FRAME_INSTRUCTION_BUDGET := 250_000
+## Godot itself. The 10k-particle benchmark uses ~282k instructions per
+## frame, so 500k leaves headroom; the 8 ms wall clock is the real guard
+## on slower (Switch-class) hardware.
+const DEFAULT_FRAME_INSTRUCTION_BUDGET := 500_000
 const DEFAULT_FRAME_TIME_BUDGET_MS := 8.0
 
 ## Switch-style face/d-pad order used by btn(): left, up, right, down,
@@ -42,6 +44,7 @@ var _frame_instruction_budget := DEFAULT_FRAME_INSTRUCTION_BUDGET
 var _frame_time_budget_ms := DEFAULT_FRAME_TIME_BUDGET_MS
 var _last_error: Dictionary = {}
 var _lines_emitted := 0
+var _crashed := false
 
 
 func _init() -> void:
@@ -78,6 +81,7 @@ func _boot() -> void:
 	for name in _exposed:
 		_set_global(name, _exposed[name])
 	_started = true
+	_crashed = false
 	_frames = 0
 	_time = 0.0
 
@@ -94,6 +98,7 @@ func stop() -> void:
 	if _vm != null:
 		_vm.close()
 	_started = false
+	_crashed = false
 	_frames = 0
 	_time = 0.0
 
@@ -126,19 +131,23 @@ func has_function(function_name: String) -> bool:
 
 ## One game frame. `start` runs once, then `update(dt)` and `draw(dt)`.
 func frame(dt: float) -> void:
-	if not _started:
+	if not _started or _crashed:
 		return
 	_time += dt
 	_frames += 1
 	_vm.set_budget(_frame_instruction_budget, _frame_time_budget_ms)
 	if _frames == 1 and has_function("start"):
-		_invoke("start", [])
+		if not bool(_invoke("start", []).get("ok", false)):
+			_crashed = true
+			return
 	if has_function("update"):
 		var up: Dictionary = _invoke("update", [dt])
-		if not bool(up.get("ok", false)) and has_function("draw"):
+		if not bool(up.get("ok", false)):
+			_crashed = true
 			return
 	if has_function("draw"):
-		_invoke("draw", [dt])
+		if not bool(_invoke("draw", [dt]).get("ok", false)):
+			_crashed = true
 
 
 func _invoke(function_name: String, args: Array) -> Dictionary:
@@ -219,6 +228,13 @@ func _apply_budget() -> void:
 		_vm.set_budget(_instruction_budget, _time_budget_ms)
 
 
+## Cap the VM heap (0 = no cap). On Switch, 64-128 MB per game is plenty;
+## exceeding it raises a normal Lua "not enough memory" error.
+func set_memory_limit_kb(kb: int) -> void:
+	if _vm != null:
+		_vm.set_memory_limit_kb(kb)
+
+
 func _drain_output() -> Array:
 	var out: Array = []
 	if _vm == null:
@@ -263,6 +279,7 @@ func stats() -> Dictionary:
 		"available": available,
 		"started": _started,
 		"frames": _frames,
+		"crashed": _crashed,
 		"time": _time,
 		"lines": _lines_emitted,
 		"instruction_budget": _instruction_budget,

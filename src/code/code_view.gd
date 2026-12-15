@@ -66,9 +66,15 @@ func _ready() -> void:
 	_connect_app()
 	_reload_project()
 	_editor.grab_focus.call_deferred()
-	if String(App.debug_flags.get("extra", "")) == "keyboard":
-		_open_vk.call_deferred(_editor)
-	_dump_tree.call_deferred()
+	var extra := String(App.debug_flags.get("extra", ""))
+	match extra:
+		"keyboard":
+			_open_vk.call_deferred(_editor)
+		"palette":
+			_open_palette.call_deferred()
+			_probe.call_deferred()
+		"complete":
+			_demo_complete.call_deferred()
 
 
 # --------------------------------------------------------------------------
@@ -174,6 +180,13 @@ func _build_editor_card() -> Control:
 	var help_btn := _ghost_button("Help", "Toggle inline help (F1)")
 	help_btn.pressed.connect(_toggle_help)
 	header.add_child(help_btn)
+
+	var run_btn := Button.new()
+	run_btn.theme_type_variation = "PrimaryButton"
+	run_btn.text = "▶ Run"
+	run_btn.tooltip_text = "Run the project (Y)"
+	run_btn.pressed.connect(func() -> void: App.request_run())
+	header.add_child(run_btn)
 
 	# Find bar ---------------------------------------------------------------
 	_find_bar = HBoxContainer.new()
@@ -456,8 +469,12 @@ func _reload_project() -> void:
 		App.project.scripts["main.lua"] = "-- main.lua\n"
 	_refresh_tabs()
 	var names: Array = App.project.script_names()
-	var keep := _active_script if names.has(_active_script) else String(names[0])
-	_open_script(keep, true)
+	var keep := _active_script
+	if not names.has(keep):
+		keep = String(names[0])
+		if names.has(App.project.entry_script):
+			keep = App.project.entry_script
+	_open_script(String(keep), true)
 
 
 # --------------------------------------------------------------------------
@@ -470,7 +487,12 @@ func _refresh_tabs() -> void:
 		child.queue_free()
 	_tab_buttons.clear()
 	_tab_group = ButtonGroup.new()
-	for name in App.project.script_names():
+	var names: Array = App.project.script_names()
+	# Entry script first, then the rest alphabetically.
+	if names.has(App.project.entry_script):
+		names.erase(App.project.entry_script)
+		names.insert(0, App.project.entry_script)
+	for name in names:
 		var b := Button.new()
 		b.theme_type_variation = "TabButton"
 		b.toggle_mode = true
@@ -666,38 +688,10 @@ func _update_lua_status() -> void:
 		_immediate_output.add_theme_color_override("font_color", ThemeFactory.TEXT_FAINT)
 
 
-func _dump_tree() -> void:
-	for i in 4:
-		await get_tree().process_frame
-	print("DUMP root ", get_path())
-	print("PARENT find_bar=", _find_bar.get_parent().name if _find_bar.get_parent() else "none", " kids=", _find_bar.get_child_count())
-	print("PARENT help_strip=", _help_strip.get_parent().name if _help_strip.get_parent() else "none", " kids=", _help_strip.get_child_count(), " visible=", _help_strip.visible)
-	print("PARENT editor=", _editor.get_parent().name if _editor.get_parent() else "none")
-	_dump_node(self, 0)
-
-
-func _dump_node(n: Node, depth: int) -> void:
-	var pad := "  ".repeat(depth)
-	var info := n.name + " [" + n.get_class() + "]"
-	if n is Control:
-		var c := n as Control
-		info += " vis=%s pos=%s size=%s" % [c.visible, c.position, c.size]
-	if n is Label:
-		info += " text=[" + (n as Label).text + "]"
-	if n is Button:
-		info += " text=[" + (n as Button).text + "]"
-	if n is CodeEdit:
-		info += " caret=%d:%d lines=%d" % [(n as CodeEdit).get_caret_line(), (n as CodeEdit).get_caret_column(), (n as CodeEdit).get_line_count()]
-	print(pad, info)
-	for c in n.get_children():
-		_dump_node(c, depth + 1)
-
-
 func _update_help() -> void:
 	if _help_strip == null:
 		return
 	var word := LuaHelp.word_at(_editor.get_line(_editor.get_caret_line()), _editor.get_caret_column())
-	print("DBG help active=", _active_script, " caret=", _editor.get_caret_line(), ":", _editor.get_caret_column(), " word=[", word, "] line=[", _editor.get_line(_editor.get_caret_line()), "]")
 	var entry := LuaHelp.lookup(word)
 	if not _help_enabled or entry.is_empty():
 		_help_strip.visible = false
@@ -748,9 +742,30 @@ func _force_autocomplete() -> void:
 		entries, _caret_overlay_pos(), 380)
 
 
+func _probe() -> void:
+	for i in 5:
+		await get_tree().process_frame
+	print("PROBE mode=", _overlay_mode, " visible=", _overlay.visible, " rect=", _overlay.get_global_rect(), " z=", _overlay.z_index, " modulate=", _overlay.modulate, " rows=", _overlay_rows.size())
+
+
 func _caret_overlay_pos() -> Vector2:
 	var p := _editor.global_position + _editor.get_caret_draw_pos() - global_position
 	return Vector2(p.x, p.y + 24)
+
+
+## Screenshot hook (--extra=complete): park the caret after "pri" in the
+## first print call and open the completion popup.
+func _demo_complete() -> void:
+	var idx := _editor.text.find("print")
+	if idx < 0:
+		return
+	var before := _editor.text.substr(0, idx + 3)
+	var line := before.count("\n")
+	var col := before.length() - before.rfind("\n") - 1
+	_editor.set_caret_line(line)
+	_editor.set_caret_column(col)
+	_editor.grab_focus()
+	_force_autocomplete()
 
 
 func _show_overlay(mode: StringName, title: String, entries: Array, pos: Vector2, width := 470) -> void:
@@ -1095,6 +1110,8 @@ func _open_prompt(title: String, initial: String, submit: Callable, open_keys :=
 func _close_prompt() -> void:
 	_prompt.visible = false
 	_prompt_submit = Callable()
+	if _vk != null and _vk.visible and _vk_target == _prompt_field:
+		_vk.close()
 	_editor.grab_focus()
 
 

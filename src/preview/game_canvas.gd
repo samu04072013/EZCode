@@ -13,6 +13,8 @@ var project
 var placeholder_text := ""
 var placeholder_hint := ""
 var show_scanlines := true
+## 0 = auto-fit integer scale, otherwise an explicit integer zoom (1,2,3,4,6).
+var fixed_scale := 0
 
 var _mono: Font
 var _tex_cache := {}
@@ -23,8 +25,10 @@ func _ready() -> void:
 	clip_contents = true
 
 
-## Largest integer scale that fits the control (1 in a window, 2 fullscreen).
+## Effective integer scale: the selected zoom, or the largest that fits.
 func scale_factor() -> int:
+	if fixed_scale > 0:
+		return fixed_scale
 	if size.x < 1.0 or size.y < 1.0:
 		return 1
 	return maxi(1, int(floor(minf(size.x / LOGICAL_SIZE.x, size.y / LOGICAL_SIZE.y))))

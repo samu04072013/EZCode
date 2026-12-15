@@ -174,11 +174,11 @@ func _bench_crossing(results: Dictionary) -> void:
 func _bench_output(results: Dictionary) -> void:
 	var h: Variant = HOST_SCRIPT.new()
 	h.start({})
-	var lines := 0
-	h.output_line.connect(func(_t: String) -> void: lines += 1)
+	var lines: Array = []
+	h.output_line.connect(func(t: String) -> void: lines.append(t))
 	var t0 := Time.get_ticks_usec()
 	h.run_source("for i = 1, 1000 do print('line ', i) end")
 	var ms := float(Time.get_ticks_usec() - t0) / 1000.0
 	results["print_1000_ms"] = snappedf(ms, 0.001)
-	results["print_1000_lines"] = lines
+	results["print_1000_lines"] = lines.size()
 	h.stop()

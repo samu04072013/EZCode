@@ -174,7 +174,8 @@ func reload(reason := "manual") -> bool:
 	ok = ok and state == STATE_RUNNING
 	last_reload_ms = int(Time.get_ticks_msec() - t0)
 	reload_count += 1
-	reloaded.emit(last_reload_ms, reason)
+	if ok:
+		reloaded.emit(last_reload_ms, reason)
 	return ok
 
 

@@ -5,6 +5,7 @@ extends Control
 
 signal frame_selected(index: int)
 signal cancel_requested
+signal focus_actions_requested
 
 const CELL_W := 62.0
 const THUMB := 48.0
@@ -76,8 +77,11 @@ func _handle_nav(event: InputEvent) -> bool:
 		delta = -1
 	elif event.is_action_pressed(&"ui_right"):
 		delta = 1
-	elif event.is_action_pressed(&"ui_up") or event.is_action_pressed(&"ui_down"):
-		delta = 0
+	elif event.is_action_pressed(&"ui_down"):
+		focus_actions_requested.emit()
+		return true
+	elif event.is_action_pressed(&"ui_up"):
+		return true
 	elif event.is_action_pressed(&"btn_accept"):
 		return true
 	elif event.is_action_pressed(&"btn_cancel"):

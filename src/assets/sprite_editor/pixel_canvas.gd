@@ -38,7 +38,6 @@ var cursor := Vector2i.ZERO
 var _painting := false
 var _panning := false
 var _pan_last := Vector2.ZERO
-var _mouse_down := false
 var _shape_anchor := Vector2i(-1, -1)
 var _shape_kind := -1
 var _shape_from_mouse := false
@@ -237,7 +236,7 @@ func _paint_at(p: Vector2i) -> void:
 	queue_redraw()
 
 
-func _press() -> void:
+func _press(from_mouse := false) -> void:
 	if model == null:
 		return
 	match tool:
@@ -258,7 +257,7 @@ func _press() -> void:
 			if _shape_anchor.x < 0:
 				_shape_anchor = cursor
 				_shape_kind = tool
-				_shape_from_mouse = false
+				_shape_from_mouse = from_mouse
 			else:
 				_commit_shape()
 
@@ -323,11 +322,10 @@ func _on_mouse_button(event: InputEventMouseButton) -> void:
 		accept_event()
 	elif event.button_index == MOUSE_BUTTON_LEFT:
 		grab_focus()
-		_mouse_down = event.pressed
 		var p := _cell_at(event.position)
 		if event.pressed and p.x >= 0:
 			_set_cursor(p)
-			_press()
+			_press(true)
 		else:
 			_release()
 		accept_event()
@@ -377,17 +375,19 @@ func _handle_key(event: InputEventKey) -> bool:
 		return true
 	# Movement.
 	var step := FAST_STEP if event.shift_pressed else 1
+	var dir := Vector2i.ZERO
 	if event.is_action_pressed(&"ui_left"):
-		_move_cursor(Vector2i(-step, 0))
-		return true
-	if event.is_action_pressed(&"ui_right"):
-		_move_cursor(Vector2i(step, 0))
-		return true
-	if event.is_action_pressed(&"ui_up"):
-		_move_cursor(Vector2i(0, -step))
-		return true
-	if event.is_action_pressed(&"ui_down"):
-		_move_cursor(Vector2i(0, step))
+		dir = Vector2i(-step, 0)
+	elif event.is_action_pressed(&"ui_right"):
+		dir = Vector2i(step, 0)
+	elif event.is_action_pressed(&"ui_up"):
+		dir = Vector2i(0, -step)
+	elif event.is_action_pressed(&"ui_down"):
+		dir = Vector2i(0, step)
+	if dir != Vector2i.ZERO:
+		# Held-key repeats are handled by _poll_direction_repeat().
+		if not event.echo:
+			_move_cursor(dir)
 		return true
 	# Accept / cancel.
 	if event.is_action_pressed(&"btn_accept") or event.keycode == KEY_SPACE:
@@ -449,6 +449,12 @@ func _handle_pad(event: InputEventJoypadButton) -> bool:
 		return false
 	if event.button_index == JOY_BUTTON_START:
 		onion_toggle_requested.emit()
+		return true
+	if event.button_index == JOY_BUTTON_LEFT_STICK:
+		undo_requested.emit()
+		return true
+	if event.button_index == JOY_BUTTON_RIGHT_STICK:
+		redo_requested.emit()
 		return true
 	# Shoulders are the fast-move modifier: keep them from cycling tools.
 	if event.is_action(&"tab_prev") or event.is_action(&"tab_next"):
