@@ -1,9 +1,9 @@
 # `.ezp` project format
 
 One EZCode project is one `.ezp` file: an ordinary ZIP archive. A project
-lives under the SD-card root returned by `ProjectIO.sd_root()` (simulated as
-`user://sd_card/ezcode/` on desktop; `EZCODE_SD_ROOT` overrides the root;
-a Switch port maps it to the console's SD mount).
+lives under the project root returned by `ProjectIO.projects_root()` (simulated as
+`user://projects/ezcode/` on desktop; `EZCODE_PROJECTS_ROOT` overrides the root;
+other platforms can point it at their own storage directory.
 
 ```
 my_game.ezp
@@ -50,7 +50,7 @@ not load whole documents.
 3. copy the previous `<path>` to `<path>.bak` (replacing the old backup);
 4. rename `<path>.tmp` over `<path>` (atomic on POSIX filesystems).
 
-A crash or a full SD card at any point leaves either the old project, the
+A crash or a full project storage at any point leaves either the old project, the
 new project, or both (plus the backup) - never a half-written `.ezp`. The
 project browser exposes the backup as "Restore previous save (.bak)".
 
@@ -80,5 +80,5 @@ the SD root. Corrupt archives (bad ZIP, bad JSON, wrong field shapes) return
 ## Free space
 
 Godot has no portable "disk free" API, so the browser shows a simulated
-512 MB card (`EZCODE_SD_CAPACITY` overrides it) minus the bytes actually
+512 MB quota (`EZCODE_PROJECT_QUOTA` overrides it) minus the bytes actually
 used under the SD root.

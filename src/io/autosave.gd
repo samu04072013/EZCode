@@ -3,7 +3,7 @@ extends Node
 ##
 ## The project browser spawns one under the scene root, so autosave keeps
 ## working while other tools are open. It saves only when the project is
-## dirty and already lives on the SD card, on the interval from
+## dirty and already lives on project storage, on the interval from
 ## `App.project.settings.autosave_seconds` (0 disables it).
 
 const NODE_NAME := "EZAutosave"

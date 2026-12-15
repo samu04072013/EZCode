@@ -1,6 +1,6 @@
 class_name ProjectStore
 extends ProjectIO
-## SD-card persistence for EZCode projects.
+## project persistence for EZCode projects.
 ##
 ## One project is one `.ezp` file: a ZIP archive holding
 ##   project.json           the ProjectData document (see project_data.gd)
@@ -20,7 +20,7 @@ const APP_VERSION := "1.0"
 const THUMB_W := 96
 const THUMB_H := 54
 ## Simulated card size used for the free-space indicator (there is no
-## portable disk-free API in Godot). Override with EZCODE_SD_CAPACITY.
+## portable disk-free API in Godot). Override with EZCODE_PROJECT_QUOTA.
 const DEFAULT_SD_CAPACITY := 512 * 1024 * 1024
 
 ## Human readable reason for the last failed operation.
@@ -38,7 +38,7 @@ func save(p: ProjectData, path: String) -> Error:
 		return ERR_INVALID_PARAMETER
 	var target := _project_path(path)
 	if target == "":
-		last_error = "Refusing to save outside the SD card: %s" % path
+		last_error = "Refusing to save outside project storage: %s" % path
 		return ERR_INVALID_PARAMETER
 
 	var dir := target.get_base_dir()
@@ -97,7 +97,7 @@ func load_project(path: String) -> ProjectData:
 
 func list_projects() -> Array:
 	var out: Array = []
-	var root := ensure_sd_root()
+	var root := ensure_projects_root()
 	var da := DirAccess.open(root)
 	if da == null:
 		return out
@@ -157,7 +157,7 @@ func project_info(path: String) -> Dictionary:
 func delete_project(path: String) -> Error:
 	last_error = ""
 	if not is_inside_sd(path):
-		last_error = "Refusing to delete outside the SD card."
+		last_error = "Refusing to delete outside project storage."
 		return ERR_INVALID_PARAMETER
 	if not FileAccess.file_exists(path):
 		last_error = "Project not found."
@@ -181,7 +181,7 @@ func rename_project(path: String, new_name: String) -> String:
 	if clean == "":
 		last_error = "That name has no usable characters."
 		return ""
-	var target := ensure_sd_root().path_join(clean + PROJECT_EXT)
+	var target := ensure_projects_root().path_join(clean + PROJECT_EXT)
 	p.project_name = new_name.strip_edges()
 	if p.project_name == "":
 		p.project_name = clean.capitalize()
@@ -215,9 +215,9 @@ func duplicate_project(path: String, display_name := "") -> String:
 	return target
 
 
-## A free `<name>.ezp` path on the SD card, never overwriting.
+## A free `<name>.ezp` path on project storage, never overwriting.
 func unique_path(display_name: String) -> String:
-	var root := ensure_sd_root()
+	var root := ensure_projects_root()
 	var base := sanitize_file_name(display_name)
 	if base == "":
 		base = "untitled"
@@ -231,7 +231,7 @@ func unique_path(display_name: String) -> String:
 
 ## True when `path` (after resolving . and ..) lives on the simulated card.
 func is_inside_sd(path: String) -> bool:
-	var root := sd_root().simplify_path().trim_suffix("/")
+	var root := projects_root().simplify_path().trim_suffix("/")
 	var p := path.simplify_path()
 	return p == root or p.begins_with(root + "/")
 
@@ -247,14 +247,14 @@ static func sanitize_file_name(display_name: String) -> String:
 
 
 func sd_capacity() -> int:
-	var env := OS.get_environment("EZCODE_SD_CAPACITY")
+	var env := OS.get_environment("EZCODE_PROJECT_QUOTA")
 	if env.is_valid_int() and int(env) > 0:
 		return int(env)
 	return DEFAULT_SD_CAPACITY
 
 
 func used_space() -> int:
-	return _dir_size(sd_root())
+	return _dir_size(projects_root())
 
 
 func free_space() -> int:

@@ -1,12 +1,17 @@
 ; Engine configuration file.
-; EZCode - on-console game studio. Godot + Lua.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
 
 config_version=5
 
 [application]
 
 config/name="EZCode"
-config/description="On-console game creation studio for Switch-class hardware: 1080p handheld, up to 4K TV. Godot + Lua."
+config/description="On-console game creation studio for controller-first console-style play: 1080p handheld, up to 4K TV. Godot + Lua."
 run/main_scene="res://scenes/editor_shell.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 boot_splash/bg_color=Color(0.043, 0.055, 0.09, 1)
@@ -20,8 +25,6 @@ App="*res://src/core/app.gd"
 
 window/size/viewport_width=1280
 window/size/viewport_height=720
-window/size/window_width_override=1280
-window/size/window_height_override=720
 window/stretch/mode="canvas_items"
 window/handheld/orientation=1
 

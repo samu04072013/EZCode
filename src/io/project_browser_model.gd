@@ -7,7 +7,7 @@ extends RefCounted
 ## project's dirty indicator and the list formatting all live here.
 
 ## Fingerprint of the document that was last written/loaded, used to tell
-## whether the in-memory project still matches the SD card.
+## whether the in-memory project still matches project storage.
 var baseline_path := ""
 var baseline_fingerprint := 0
 var has_baseline := false

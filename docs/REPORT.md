@@ -1,6 +1,6 @@
 # EZCode - final report
 
-An on-console game creation studio for Nintendo Switch-class hardware.
+An on-console game creation studio: controller-first, keyboard and mouse friendly.
 Godot 4.7 front end, embedded Lua 5.4 runtime, controller-first.
 
 Built and verified in this workspace. `progress.html` is the live dashboard.
@@ -24,13 +24,12 @@ Run the app: `godot --path .`
 Screenshots: `tools/capture_all.sh` (or `godot --path . tools/capture.tscn -- --out=shot.png --tool=code --mode=tv`)
 1080p/4K proof: add `--size=1920x1080` or `--size=3840x2160`.
 
-## The hardware target
+## Display target
 
-Switch 2 is 1080p in handheld and up to 4K on TV. EZCode uses a 720p logical
-grid that scales through the project's `canvas_items` stretch, verified at
-1280x720, 1920x1080 and 3840x2160. Real Switch deployment needs Nintendo's
-developer program and a Godot port; the platform seams are isolated in
-`ProjectIO` (SD card) and `LuaHost` (runtime).
+The UI uses a 720p logical grid that scales through the project's
+`canvas_items` stretch, verified at 1280x720, 1920x1080 and 3840x2160.
+Godot handles windowing and docking; UI scale and layout are user settings.
+Platform seams are isolated in `ProjectIO` (storage) and `LuaHost` (runtime).
 
 ## How it was judged
 
@@ -73,11 +72,9 @@ answer key (`docs/JUDGING.md`). Keys live in `.judge_keys/`.
   answer keys and pixel statistics, and ambiguous ones were treated as losses.
 - No verified PICO-8 code-editor still was obtainable for reference; the
   PICO-8 console screen stood in for its code workflow.
-- The SD card is simulated (`user://sd_card/ezcode`, override with
-  `EZCODE_SD_ROOT`); free space is a quota.
-- Lua is native (GDExtension, Godot-cpp pinned to a 4.7 commit); the Switch
-  build would cross-compile the same extension. Switch performance figures
-  are documented projections, not console measurements.
+- Project storage is simulated (`user://projects/ezcode`, override with
+  `EZCODE_PROJECTS_ROOT`); free space is a quota.
+- Lua is native (GDExtension, Godot-cpp pinned to a 4.7 commit); other platforms build the same extension. Performance figures on low-power hardware are documented projections, not console measurements.
 - No physical gamepad was available; controller paths were exercised through
   the input map and headless probes.
 - Autosave dirtiness is signal-based; some in-tool edits may not mark dirty.

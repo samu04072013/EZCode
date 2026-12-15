@@ -151,7 +151,7 @@ func new_project() -> void:
 # --------------------------------------------------------------------------
 
 func _install_actions() -> void:
-	# Nintendo-style face buttons: right face (Joy B index) = accept,
+	# Console-style face buttons: right face (Joy B index) = accept,
 	# bottom face (Joy A index) = cancel.
 	_extend_builtin(&"ui_accept", [JOY_BUTTON_B])
 	_extend_builtin(&"ui_cancel", [JOY_BUTTON_A])

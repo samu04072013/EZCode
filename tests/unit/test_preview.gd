@@ -354,7 +354,7 @@ func test_graph_compiler_guards_cycles() -> void:
 
 
 # --------------------------------------------------------------------------
-# Canvas scaling (Switch 2: 1080p handheld, TV 1080p..4K)
+# Canvas scaling (720p / 1080p / 4K output)
 # --------------------------------------------------------------------------
 
 func test_canvas_integer_scaling_and_zoom() -> void:

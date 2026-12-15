@@ -1,11 +1,11 @@
 # EZCode
 
-An on-console game creation studio for Nintendo Switch-class hardware.
-Godot 4.7 front end, Lua 5.4 scripting, controller-first.
+An on-console game creation studio: controller-first, keyboard and mouse
+friendly. Godot 4.7 front end, Lua 5.4 scripting.
 
 Think SmileBASIC 4's immediacy and PICO-8's tight Lua workflow, with a
 modern 10-foot editor, a visual logic graph, pixel-art and chiptune tools,
-and SD-card project storage.
+and project storage.
 
 ## Runs today
 
@@ -25,32 +25,29 @@ tools/capture_all.sh           # render the screenshot set (needs a display)
 | Stop game | X | F6 |
 | Next / previous tool | L / R | Q / E |
 | Cycle tool | X | Tab |
-| TV / handheld mode | Minus | F7 |
 | Save project | - | Ctrl+S |
 
-Mouse and USB keyboard are first-class citizens, matching SmileBASIC 4's
-USB keyboard/mouse support.
+Bindings are remappable in **Settings** (Menu button). On-screen button icons
+follow whatever you bind each action to, and show keyboard keys alongside
+controller buttons.
 
-## Design target and Switch
+Mouse and USB keyboard are first-class citizens.
 
-The whole app is built around console constraints: a 720p logical grid
-that scales crisply to 1080p handheld and 1080p-4K TV output (Switch 2),
-a 60 fps UI budget, 4 GB-class memory discipline, controller-only
-navigation, and SD-card project storage. Platform specifics live behind
-abstractions (`ProjectIO` for storage, `LuaHost` for the runtime), so a
-Nintendo SDK port slots in without touching the tools. Shipping on real
-Switch hardware requires Nintendo's developer program and a Godot port -
-this repo targets the same constraints on desktop while keeping that path
-clean.
+## Display and input
+
+The UI is resolution-independent: a 720p logical grid that scales crisply to
+1080p and 4K output, with a 60 fps UI budget and 4 GB-class memory discipline.
+Godot handles windowing and docking; **Settings** offers a UI scale (75-150%)
+and a Wide/Compact layout choice. Everything is controller-navigable.
 
 ## Architecture
 
 - `src/core/` - shared state (`App` autoload), project document, contracts for IO and Lua.
-- `src/ui/` - theme and editor shell.
+- `src/ui/` - theme, editor shell, settings and input glyphs.
 - `src/code/` - Lua code editor, syntax highlighting, controller text input.
 - `src/graph/` - visual node/graph logic editor.
 - `src/assets/` - sprite and sound editors.
-- `src/io/` - project save/load to the SD card abstraction.
+- `src/io/` - project save/load on top of the `ProjectIO` storage contract.
 - `src/preview/` - real-time preview, hot reload, performance HUD.
 - `src/lua/` - Lua runtime integration (native extension when present).
 - `tests/` - headless test suite.

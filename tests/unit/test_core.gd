@@ -38,8 +38,8 @@ func test_theme_builds() -> void:
 	assert_true(t.has_stylebox("normal", "CodeEdit"))
 
 
-func test_project_io_simulated_sd_root() -> void:
+func test_project_io_projects_root() -> void:
 	var io := ProjectIO.new()
-	assert_true(io.sd_root() != "")
+	assert_true(io.projects_root() != "")
 	var path := io.default_save_path(ProjectData.new_demo())
 	assert_true(path.ends_with(".ezp"))

@@ -1,5 +1,5 @@
 extends Control
-## Dedicated project surface for the SD card - the "files" tool.
+## Dedicated project surface for project storage - the "files" tool.
 ##
 ## List-first: a full-width project list with a single New project entry,
 ## metadata columns, search, row verbs (open / rename / duplicate / delete
@@ -135,7 +135,7 @@ func _build_header() -> Control:
 	title.theme_type_variation = "H1"
 	title_row.add_child(title)
 	var crumb := Label.new()
-	crumb.text = "SD CARD  ›  EZCODE"
+	crumb.text = "PROJECTS  ›  EZCODE"
 	crumb.theme_type_variation = "MonoSmall"
 	crumb.add_theme_font_size_override("font_size", 14)
 	crumb.size_flags_vertical = Control.SIZE_SHRINK_END
@@ -206,7 +206,7 @@ func _build_current_strip() -> Control:
 	_save_btn.text = "SAVE"
 	_save_btn.theme_type_variation = "PrimaryButton"
 	_save_btn.custom_minimum_size = Vector2(104, 38)
-	_save_btn.tooltip_text = "Write the current project to the SD card (Ctrl+S)"
+	_save_btn.tooltip_text = "Write the current project to project storage (Ctrl+S)"
 	_save_btn.pressed.connect(_save_now)
 	row.add_child(_save_btn)
 	return panel
@@ -514,7 +514,7 @@ func _new_project_row() -> Button:
 	name.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(name)
 	var sub := Label.new()
-	sub.text = "Create a blank project on the SD card"
+	sub.text = "Create a blank project on project storage"
 	sub.theme_type_variation = "Dim"
 	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(sub)
@@ -669,7 +669,7 @@ func _flat_box(bg: Color, radius: int, border: Color, border_w: int) -> StyleBox
 
 
 func _empty_state() -> Control:
-	return _hint_state("No projects on the SD card yet", "Choose New project to create your first .ezp.")
+	return _hint_state("No projects on project storage yet", "Choose New project to create your first .ezp.")
 
 
 func _no_match_state(query: String) -> Control:
@@ -718,7 +718,7 @@ func _refresh_space() -> void:
 		if _store.has_method("free_space"):
 			used = capacity - int(_store.call("free_space"))
 		else:
-			used = _dir_size(_store.sd_root())
+			used = _dir_size(_store.projects_root())
 	var free := maxi(0, capacity - used)
 	_free_label.text = "%s free of %s" % [Model.fmt_bytes(free), Model.fmt_bytes(capacity)]
 
@@ -809,7 +809,7 @@ func _save_now() -> void:
 
 
 func _new_project_flow() -> void:
-	_show_modal("New project", "Name it and it is saved to the SD card as <name>.ezp.",
+	_show_modal("New project", "Name it and it is saved to project storage as <name>.ezp.",
 		"Create", func(text: String) -> void: _do_create(text), {"input": "Untitled"})
 
 
@@ -869,7 +869,7 @@ func _rename_selected() -> void:
 	if _sel_path == "":
 		return
 	var entry := _entry_for(_sel_path)
-	_show_modal("Rename project", "The file on the SD card and the project name both change.",
+	_show_modal("Rename project", "The file on project storage and the project name both change.",
 		"Rename", func(text: String) -> void: _do_rename(text),
 		{"input": String(entry.get("name", _sel_path.get_file().get_basename()))})
 
@@ -912,7 +912,7 @@ func _delete_selected() -> void:
 	var entry := _entry_for(_sel_path)
 	var name := String(entry.get("name", _sel_path.get_file()))
 	_show_modal("Delete project?",
-		"Delete \"%s\" from the SD card? Its .bak backup is removed too. This cannot be undone." % name,
+		"Delete \"%s\" from project storage? Its .bak backup is removed too. This cannot be undone." % name,
 		"Delete", func(_text: String) -> void: _do_delete(), {"danger": true})
 
 
@@ -932,7 +932,7 @@ func _do_delete() -> void:
 		return
 	if App.current_path == path:
 		App.current_path = ""
-		App.set_status("Current project is no longer on the SD card")
+		App.set_status("Current project is no longer on project storage")
 	_sel_path = ""
 	App.toast("Deleted %s" % path.get_file())
 	_refresh_all()
@@ -966,7 +966,7 @@ func _do_restore(path: String) -> void:
 func _unique_path(display_name: String) -> String:
 	if _store != null and _store.has_method("unique_path"):
 		return String(_store.call("unique_path", display_name))
-	var root := _store.ensure_sd_root() if _store != null else "user://sd_card/ezcode"
+	var root := _store.ensure_projects_root() if _store != null else "user://projects/ezcode"
 	var base := _sanitize(display_name)
 	if base == "":
 		base = "untitled"

@@ -1,5 +1,5 @@
 extends TestCase
-## P5 - project persistence on the simulated SD card.
+## P5 - project persistence on the simulated project storage.
 
 const StoreScript := preload("res://src/io/project_store.gd")
 const BrowserModel := preload("res://src/io/project_browser_model.gd")
@@ -10,15 +10,15 @@ var _store: Variant
 
 
 func before_each() -> void:
-	_prev_env = OS.get_environment("EZCODE_SD_ROOT")
+	_prev_env = OS.get_environment("EZCODE_PROJECTS_ROOT")
 	_root = "/tmp/opencode/p5_test_%d_%d" % [Time.get_ticks_usec(), randi() % 100000]
 	DirAccess.make_dir_recursive_absolute(_root)
-	OS.set_environment("EZCODE_SD_ROOT", _root)
+	OS.set_environment("EZCODE_PROJECTS_ROOT", _root)
 	_store = StoreScript.new()
 
 
 func after_each() -> void:
-	OS.set_environment("EZCODE_SD_ROOT", _prev_env)
+	OS.set_environment("EZCODE_PROJECTS_ROOT", _prev_env)
 	_remove_tree(_root)
 
 
@@ -28,7 +28,7 @@ func after_each() -> void:
 
 func test_save_and_load_roundtrip() -> void:
 	var p := ProjectData.new_demo()
-	var path: String = _store.ensure_sd_root().path_join("neon_pong.ezp")
+	var path: String = _store.ensure_projects_root().path_join("neon_pong.ezp")
 	assert_eq(_store.save(p, path), OK, "save")
 	assert_true(FileAccess.file_exists(path))
 
@@ -80,7 +80,7 @@ func test_save_and_load_roundtrip() -> void:
 
 func test_save_writes_metadata_and_thumbnail() -> void:
 	var p := ProjectData.new_demo()
-	var path: String = _store.ensure_sd_root().path_join("meta.ezp")
+	var path: String = _store.ensure_projects_root().path_join("meta.ezp")
 	assert_eq(_store.save(p, path), OK)
 	var info: Dictionary = _store.project_info(path)
 	assert_true(bool(info["ok"]), "project info reads back")
@@ -99,12 +99,12 @@ func test_save_writes_metadata_and_thumbnail() -> void:
 
 func test_atomic_save_keeps_backup_and_leaves_no_temp() -> void:
 	var p := ProjectData.new_demo()
-	var path: String = _store.ensure_sd_root().path_join("atomic.ezp")
+	var path: String = _store.ensure_projects_root().path_join("atomic.ezp")
 	assert_eq(_store.save(p, path), OK)
 	p.project_name = "Atomic v2"
 	assert_eq(_store.save(p, path), OK)
 
-	var names := _files_in(_store.ensure_sd_root())
+	var names := _files_in(_store.ensure_projects_root())
 	assert_false(names.has("atomic.ezp.tmp"), "no .tmp left behind")
 	assert_false(names.has("atomic.ezp.bak.tmp"), "no backup temp left behind")
 	assert_true(names.has("atomic.ezp.bak"), "previous save kept as .bak")
@@ -119,7 +119,7 @@ func test_atomic_save_keeps_backup_and_leaves_no_temp() -> void:
 func test_save_creates_missing_directories() -> void:
 	var p := ProjectData.new()
 	p.project_name = "Nested"
-	var path: String = _store.sd_root().path_join("a/b/c/nested.ezp")
+	var path: String = _store.projects_root().path_join("a/b/c/nested.ezp")
 	assert_eq(_store.save(p, path), OK)
 	assert_true(FileAccess.file_exists(path))
 	assert_not_null(_store.load_project(path))
@@ -141,7 +141,7 @@ func test_refuses_saves_outside_sd() -> void:
 # --------------------------------------------------------------------------
 
 func test_corrupt_archives_return_null_without_crashing() -> void:
-	var root: String = _store.ensure_sd_root()
+	var root: String = _store.ensure_projects_root()
 
 	var garbage := root.path_join("garbage.ezp")
 	var f := FileAccess.open(garbage, FileAccess.WRITE)
@@ -167,7 +167,7 @@ func test_corrupt_archives_return_null_without_crashing() -> void:
 
 
 func test_malformed_document_shapes_fail_cleanly() -> void:
-	var root: String = _store.ensure_sd_root()
+	var root: String = _store.ensure_projects_root()
 
 	var bad_scripts := root.path_join("bad_scripts.ezp")
 	_write_zip(bad_scripts, {"project.json": JSON.stringify({
@@ -198,7 +198,7 @@ func test_malformed_document_shapes_fail_cleanly() -> void:
 
 
 func test_legacy_archive_without_meta() -> void:
-	var path: String = _store.ensure_sd_root().path_join("bare.ezp")
+	var path: String = _store.ensure_projects_root().path_join("bare.ezp")
 	_write_zip(path, {"project.json": JSON.stringify(ProjectData.new_demo().to_dict())})
 	assert_not_null(_store.load_project(path))
 	var info: Dictionary = _store.project_info(path)
@@ -208,7 +208,7 @@ func test_legacy_archive_without_meta() -> void:
 
 
 func test_refuses_unsafe_zip_entries() -> void:
-	var path: String = _store.ensure_sd_root().path_join("evil.ezp")
+	var path: String = _store.ensure_projects_root().path_join("evil.ezp")
 	var doc := ProjectData.new_demo().to_dict()
 	_write_zip(path, {
 		"project.json": JSON.stringify(doc),
@@ -217,7 +217,7 @@ func test_refuses_unsafe_zip_entries() -> void:
 	assert_null(_store.load_project(path))
 	assert_true(_store.last_error.to_lower().contains("unsafe"), _store.last_error)
 
-	var absolute: String = _store.ensure_sd_root().path_join("absolute.ezp")
+	var absolute: String = _store.ensure_projects_root().path_join("absolute.ezp")
 	_write_zip(absolute, {
 		"project.json": JSON.stringify(doc),
 		"/etc/passwd": "boom",
@@ -226,7 +226,7 @@ func test_refuses_unsafe_zip_entries() -> void:
 
 
 func test_migration_from_v1_meta() -> void:
-	var root: String = _store.ensure_sd_root()
+	var root: String = _store.ensure_projects_root()
 	var path := root.path_join("legacy.ezp")
 	var doc := ProjectData.new_demo().to_dict()
 	doc.erase("format_version")  # pre-versioned document
@@ -256,7 +256,7 @@ func test_migration_from_v1_meta() -> void:
 # --------------------------------------------------------------------------
 
 func test_list_projects_after_saves() -> void:
-	var root: String = _store.ensure_sd_root()
+	var root: String = _store.ensure_projects_root()
 	var a := ProjectData.new_demo()
 	a.project_name = "Alpha"
 	var b := ProjectData.new_demo()
@@ -279,7 +279,7 @@ func test_list_projects_after_saves() -> void:
 
 
 func test_rename_and_delete() -> void:
-	var root: String = _store.ensure_sd_root()
+	var root: String = _store.ensure_projects_root()
 	var p := ProjectData.new_demo()
 	var old := root.path_join("neon_pong.ezp")
 	assert_eq(_store.save(p, old), OK)
@@ -303,7 +303,7 @@ func test_rename_and_delete() -> void:
 
 
 func test_duplicate_project() -> void:
-	var root: String = _store.ensure_sd_root()
+	var root: String = _store.ensure_projects_root()
 	var src := root.path_join("neon_pong.ezp")
 	assert_eq(_store.save(ProjectData.new_demo(), src), OK)
 
@@ -317,7 +317,7 @@ func test_duplicate_project() -> void:
 func test_paths_and_free_space() -> void:
 	var p := ProjectData.new_demo()
 	var path: String = _store.default_save_path(p)
-	assert_true(path.begins_with(_store.ensure_sd_root()))
+	assert_true(path.begins_with(_store.ensure_projects_root()))
 	assert_true(path.ends_with("neon_pong.ezp"))
 	assert_true(_store.sd_capacity() > 0)
 	assert_true(_store.free_space() > 0)
@@ -354,7 +354,7 @@ func test_large_project_save_is_quick() -> void:
 	}
 	p.scripts["main.lua"] = "-- a fairly long script\n".repeat(4000)
 
-	var path: String = _store.ensure_sd_root().path_join("big.ezp")
+	var path: String = _store.ensure_projects_root().path_join("big.ezp")
 	var t0 := Time.get_ticks_msec()
 	assert_eq(_store.save(p, path), OK)
 	var save_ms := Time.get_ticks_msec() - t0
@@ -381,9 +381,9 @@ func test_large_project_save_is_quick() -> void:
 
 func test_search_filters_projects() -> void:
 	var entries: Array = [
-		{"name": "Neon Pong", "path": "user://sd_card/ezcode/neon_pong.ezp"},
-		{"name": "Star Drifter", "path": "user://sd_card/ezcode/star_drifter.ezp"},
-		{"name": "Chip Tune", "path": "user://sd_card/ezcode/chip_tune.ezp"},
+		{"name": "Neon Pong", "path": "user://projects/ezcode/neon_pong.ezp"},
+		{"name": "Star Drifter", "path": "user://projects/ezcode/star_drifter.ezp"},
+		{"name": "Chip Tune", "path": "user://projects/ezcode/chip_tune.ezp"},
 	]
 	assert_eq(BrowserModel.filter_entries(entries, "").size(), 3)
 	assert_eq(BrowserModel.filter_entries(entries, "star").size(), 1)

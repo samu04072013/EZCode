@@ -49,15 +49,15 @@ DEFAULT_PALETTE             # 16 colors, index 0 transparent
 ## ProjectIO (`src/core/project_io.gd`) - implemented by P5
 
 ```gdscript
-sd_root() -> String          ensure_sd_root() -> String
+projects_root() -> String          ensure_projects_root() -> String
 default_save_path(project) -> String
 save(project, path) -> Error
 load_project(path) -> ProjectData   # null on failure
 list_projects() -> Array            # [{path, name, modified}]
 ```
 
-The desktop build simulates the SD card under `user://sd_card/ezcode/`;
-`EZCODE_SD_ROOT` overrides it. On a Switch port, `sd_root()` maps to the
+The desktop build simulates project storage under `user://projects/ezcode/`;
+`EZCODE_PROJECTS_ROOT` overrides it. On other platforms, `projects_root()` maps to the
 console's SD mount.
 
 ## LuaHost (`src/core/lua_host.gd`) - implemented by P7
@@ -106,7 +106,7 @@ Capture harness flags (`tools/capture.tscn`):
                    Default 1280x720.
 ```
 
-Hardware target: Switch 2 is 1080p handheld and 1080p-4K TV. Never hardcode
+Output target: the UI is resolution-independent (720p base, 1080p and 4K verified). Never hardcode
 720p claims; the 720p grid is only the logical design base.
 
 Views should read `App.debug_flags` for `--extra` in their `_ready()`.

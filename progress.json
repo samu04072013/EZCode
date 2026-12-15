@@ -1,13 +1,13 @@
 {
   "title": "EZCode",
-  "subtitle": "On-console game studio \u00b7 Godot + Lua \u00b7 built for Switch-class hardware",
-  "updated": "2026-12-15 22:30",
+  "subtitle": "On-console game studio \u00b7 Godot + Lua \u00b7 controller-first",
+  "updated": "2026-12-15 23:10",
   "phase": "Wrap-up",
   "overall_pct": 88,
   "benchmarks": [
     {
       "name": "SmileBASIC 4",
-      "detail": "11 verified Switch reference files (editor + keyboard, tool screens, works grid) + manual notes",
+      "detail": "11 verified SmileBASIC reference files (editor + keyboard, tool screens, works grid) + manual notes",
       "state": "research"
     },
     {
@@ -102,7 +102,7 @@
     },
     {
       "time": "14:05",
-      "text": "Hardware target corrected to Switch 2: 1080p handheld, 1080p-4K TV. Capture harness now renders true 720p/1080p/4K output."
+      "text": "Display target: 720p base, verified at 1080p and 4K. Capture harness now renders true 720p/1080p/4K output."
     },
     {
       "time": "14:30",
@@ -171,6 +171,10 @@
     {
       "time": "22:30",
       "text": "User feedback: UI scale too large. P1 re-scaling to the compact density of the progress dashboard."
+    },
+    {
+      "time": "23:10",
+      "text": "Repo-wide cleanup: console-hardware branding and the SD-card abstraction removed; storage is now a plain projects directory. P1 is building the settings menu and input glyphs."
     }
   ],
   "gallery": [
@@ -200,7 +204,7 @@
     },
     {
       "img": "evidence/build/p5/files_tv.png",
-      "caption": "Project browser on the SD card"
+      "caption": "Project browser"
     },
     {
       "img": "evidence/build/p6/preview_tv.png",

@@ -1,6 +1,6 @@
 # Lua runtime performance (P7)
 
-The embedded Lua VM must run user games at 60 fps on Switch-class
+The embedded Lua VM must run user games at 60 fps on console-class
 hardware while never letting a bad script freeze the editor. This
 document records what was measured, how, and the budgets we ship.
 
@@ -57,39 +57,39 @@ The whole VM boots in well under a millisecond and a 10k-particle
 update+draw frame costs about a fifth of a 60 fps frame on this desktop
 CPU, so the runtime itself is not the bottleneck in the editor loop.
 
-## Switch projections
+## Low-power hardware projections
 
-These are projections, not measurements on console hardware - the
-Switch's CPU is a 4-core ARM Cortex-A57 at ~1 GHz, and Lua is a
-single-threaded interpreter, so only the ~4-8x lower single-core
-performance matters.
+These are projections, not measurements on console hardware. Lua is a
+single-threaded interpreter, so only single-core performance matters - a
+low-power console CPU core can be several times slower than the desktop
+CPU measured above.
 
 | Question | Estimate |
 | --- | --- |
-| 10k particle frame on Switch | ~14-27 ms (assuming 4-8x slower than this Zen 3 core) -> does **not** hold 60 fps, fine for 30 fps |
+| 10k particle frame on low-power hardware | ~14-27 ms (assuming 4-8x slower than this Zen 3 core) -> does **not** hold 60 fps, fine for 30 fps |
 | Particles that fit an 8 ms Lua frame | ~3k-5k at 60 fps |
 | Instruction throughput | ~15-30M Lua instructions/s -> 8 ms is ~120k-240k instructions |
-| VM memory | same ~117 KB baseline + the game's own tables; a 64-128 MB cap is plenty in 4 GB |
-| Startup / hot reset | negligible (<1 ms desktop, still well under a frame on Switch) |
+| VM memory | same ~117 KB baseline + the game's own tables; a 64-128 MB cap is plenty on a 4 GB-class device |
+| Startup / hot reset | negligible (<1 ms desktop, still well under a frame on slower hardware) |
 
-Because Switch CPU speed is far below the desktop, the **wall-clock
+Because a low-power CPU is far slower than the desktop, the **wall-clock
 budget (8 ms)**, not the instruction cap, is what protects the frame on
-console; the 500k instruction cap is a secondary backstop. Games with
-heavy per-frame scripts should tune with `set_frame_budget()` after
-profiling on hardware.
+constrained hardware; the 500k instruction cap is a secondary backstop.
+Games with heavy per-frame scripts should tune with `set_frame_budget()`
+after profiling on the target device.
 
-## Switch budgets
+## Frame budgets
 
-The Switch-class target is 720p60: **16.67 ms per frame**, with the EZCode
-UI and Godot renderer sharing that frame. The runtime budgets shipped in
-`src/lua/lua_host_impl.gd` are:
+The design target is 720p60 on modest hardware: **16.67 ms per frame**,
+with the EZCode UI and Godot renderer sharing that frame. The runtime
+budgets shipped in `src/lua/lua_host_impl.gd` are:
 
 | Budget | Value | Rationale |
 | --- | --- | --- |
 | Preview frame, instructions | 250k | Runaway `update`/`draw` is stopped mid-frame with a normal Lua error carrying the line number. |
 | Preview frame, wall clock | 8 ms | Leaves ~8 ms for the editor UI and rendering at 60 fps. |
 | Interactive call (`run_source`/`call_function`) | 1M instructions / 500 ms | REPL-ish calls may compile and run a whole game setup, but still cannot hang the editor. |
-| VM heap cap | optional, `set_memory_limit_kb()` | 64-128 MB per game is comfortable on a 4 GB-class console; OOM surfaces as a Lua error, not a crash. |
+| VM heap cap | optional, `set_memory_limit_kb()` | 64-128 MB per game is comfortable on a 4 GB-class device; OOM surfaces as a Lua error, not a crash. |
 | Output lines | 2000 per drain | A `print` in a loop cannot exhaust memory. |
 
 The count hook runs every 1000 Lua instructions, so budget enforcement

@@ -20,11 +20,11 @@ const DEFAULT_TIME_BUDGET_MS := 500.0
 ## One preview frame at 60 fps: must fit in the frame, with headroom for
 ## Godot itself. The 10k-particle benchmark uses ~282k instructions per
 ## frame, so 500k leaves headroom; the 8 ms wall clock is the real guard
-## on slower (Switch-class) hardware.
+## on slower (console-class) hardware.
 const DEFAULT_FRAME_INSTRUCTION_BUDGET := 500_000
 const DEFAULT_FRAME_TIME_BUDGET_MS := 8.0
 
-## Switch-style face/d-pad order used by btn(): left, up, right, down,
+## Console-style face/d-pad order used by btn(): left, up, right, down,
 ## A (accept), B (cancel), X (tools), Y (run), L, R, minus, plus.
 const BTN_ACTIONS: Array[StringName] = [
 	&"ui_left", &"ui_up", &"ui_right", &"ui_down",
@@ -228,7 +228,7 @@ func _apply_budget() -> void:
 		_vm.set_budget(_instruction_budget, _time_budget_ms)
 
 
-## Cap the VM heap (0 = no cap). On Switch, 64-128 MB per game is plenty;
+## Cap the VM heap (0 = no cap). On console, 64-128 MB per game is plenty;
 ## exceeding it raises a normal Lua "not enough memory" error.
 func set_memory_limit_kb(kb: int) -> void:
 	if _vm != null:
