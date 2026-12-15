@@ -8,6 +8,12 @@ extends Control
 ## cycling), the command palette overlay and the shared chrome. Views plug in
 ## purely by scene path: see [constant VIEWS]. Optional full-screen overlays
 ## (preview runner, ...) mount themselves on top via [constant OPTIONAL_OVERLAYS].
+##
+## Resolution-independent by design: everything is anchored/container-driven on
+## the 1280x720 logical grid and scales with the project's canvas_items stretch.
+## That covers 720p, the 1080p Switch 2 handheld screen and TV output up to 4K.
+## TV vs handheld is about viewing distance, touch and layout (rail vs bottom
+## tabs), never about resolution.
 
 const VIEWS := {
 	&"code": {"label": "Code", "hint": "Lua editor", "accent": ThemeFactory.MINT,
@@ -605,6 +611,8 @@ func _on_mode_changed(mode: StringName) -> void:
 		_toast_margin.add_theme_constant_override("margin_bottom", 96 if handheld else 52)
 	_apply_mode_layout(handheld)
 	if _status_right != null:
+		# Deliberately no resolution claim here: Switch 2 handheld is 1080p and
+		# TV output scales up to 4K - the mode is about layout, not pixels.
 		_status_right.text = "HANDHELD" if handheld else "TV"
 	_refresh_hints()
 	_wire_focus()
