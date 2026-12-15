@@ -352,6 +352,11 @@ func test_ui_settings_defaults() -> void:
 	assert_eq(settings.joy_for("cancel"), JOY_BUTTON_A)
 	assert_eq(settings.key_for("cancel"), KEY_ESCAPE)
 	assert_eq(settings.joy_for("menu"), JOY_BUTTON_START)
+	assert_eq(settings.gamepad_override, "auto")
+	assert_eq(settings.keyboard_override, "auto")
+	# Device answers are probed, not assumed: simulate a pad for the
+	# controller glyph assertion instead of relying on the test machine.
+	settings.set_device_override("gamepad", "connected")
 	assert_true(settings.shows_controller())
 	assert_true(settings.shows_keyboard())
 
@@ -426,6 +431,9 @@ func test_input_glyph_face_letters_follow_bindings() -> void:
 
 func test_input_glyph_resolution_per_input_mode() -> void:
 	var settings = UISettingsScript.new(_temp_settings_path())
+	# Both devices present so the mode preference alone decides the glyphs.
+	settings.set_device_override("gamepad", "connected")
+	settings.set_device_override("keyboard", "connected")
 	settings.set_input_mode("controller")
 	var glyph = InputGlyphScript.resolve(settings, "run")
 	assert_true(glyph["show_controller"])
@@ -444,6 +452,150 @@ func test_input_glyph_resolution_per_input_mode() -> void:
 	assert_eq(InputGlyphScript.key_label(KEY_ESCAPE), "Esc")
 	assert_eq(InputGlyphScript.key_label(KEY_ENTER), "Enter")
 	assert_eq(InputGlyphScript.key_label(KEY_F5), "F5")
+
+
+## Settings with injectable device probes so connectivity can be switched
+## without hardware. [param state] is captured by reference.
+func _probe_settings(state: Dictionary):
+	var settings = UISettingsScript.new(_temp_settings_path())
+	settings.gamepad_probe = func() -> bool: return bool(state.get("pad", false))
+	settings.keyboard_probe = func() -> bool: return bool(state.get("kb", false))
+	return settings
+
+
+func test_device_detection_matrix() -> void:
+	var state := {"pad": true, "kb": true}
+	var settings = _probe_settings(state)
+	settings.refresh_devices()
+	# Both: controller and keycap glyphs.
+	assert_true(settings.is_gamepad_connected())
+	assert_true(settings.is_keyboard_connected())
+	assert_true(settings.shows_controller())
+	assert_true(settings.shows_keyboard())
+	assert_eq(settings.primary_style(), "controller")
+	assert_false(bool(InputGlyphScript.resolve(settings, "accept")["neutral"]))
+
+	# Pad only.
+	state["kb"] = false
+	settings.refresh_devices()
+	assert_true(settings.shows_controller())
+	assert_false(settings.shows_keyboard())
+	assert_false(bool(InputGlyphScript.resolve(settings, "accept")["neutral"]))
+
+	# Keyboard only.
+	state["pad"] = false
+	state["kb"] = true
+	settings.refresh_devices()
+	assert_false(settings.shows_controller())
+	assert_true(settings.shows_keyboard())
+	assert_eq(settings.primary_style(), "keyboard")
+
+	# None: neutral hint.
+	state["kb"] = false
+	settings.refresh_devices()
+	assert_false(settings.shows_controller())
+	assert_false(settings.shows_keyboard())
+	assert_eq(settings.primary_style(), "")
+	assert_true(bool(InputGlyphScript.resolve(settings, "accept")["neutral"]))
+
+
+func test_device_glyph_resolution_explicit_modes() -> void:
+	var state := {"pad": false, "kb": true}
+	var settings = _probe_settings(state)
+	settings.refresh_devices()
+	# Controller mode without a pad: no controller glyphs, keyboard falls in.
+	settings.set_input_mode("controller")
+	assert_false(settings.shows_controller())
+	assert_true(settings.shows_keyboard())
+	var glyph = InputGlyphScript.resolve(settings, "run")
+	assert_false(glyph["show_controller"])
+	assert_true(glyph["show_keyboard"])
+	assert_false(glyph["neutral"])
+	# Keyboard mode without a keyboard: controller falls in.
+	state["pad"] = true
+	state["kb"] = false
+	settings.refresh_devices()
+	settings.set_input_mode("keyboard")
+	assert_false(settings.shows_keyboard())
+	assert_true(settings.shows_controller())
+	# Neither device: neutral even in an explicit mode.
+	state["pad"] = false
+	settings.refresh_devices()
+	assert_false(settings.shows_controller())
+	assert_false(settings.shows_keyboard())
+	assert_true(InputGlyphScript.resolve(settings, "run")["neutral"])
+
+
+func test_device_live_connect_event() -> void:
+	var state := {"pad": false, "kb": true}
+	var settings = _probe_settings(state)
+	settings.refresh_devices()
+	var events: Array = []
+	settings.devices_changed.connect(func(pad: bool, kb: bool) -> void: events.append([pad, kb]))
+	state["pad"] = true
+	settings.handle_joy_connection_changed(0, true)
+	assert_eq(events.size(), 1, "plugging a pad emits once")
+	assert_true(events[0][0])
+	assert_true(events[0][1])
+	# Repeating the same event must not spam listeners.
+	settings.handle_joy_connection_changed(0, true)
+	assert_eq(events.size(), 1)
+	state["pad"] = false
+	settings.handle_joy_connection_changed(0, false)
+	assert_eq(events.size(), 2, "unplugging emits again")
+	assert_false(events[1][0])
+
+
+func test_device_override_persistence() -> void:
+	var path := _temp_settings_path()
+	var settings = UISettingsScript.new(path)
+	assert_eq(settings.gamepad_override, "auto")
+	assert_eq(settings.keyboard_override, "auto")
+	settings.set_device_override("gamepad", "none")
+	settings.set_device_override("keyboard", "connected")
+	assert_true(settings.save())
+
+	var loaded = UISettingsScript.new(path)
+	assert_true(loaded.load())
+	assert_eq(loaded.gamepad_override, "none")
+	assert_eq(loaded.keyboard_override, "connected")
+	assert_false(loaded.is_gamepad_connected())
+	assert_true(loaded.is_keyboard_connected())
+	_erase_user_file(path)
+
+
+func test_hint_bar_neutral_without_devices() -> void:
+	var settings = UISettingsScript.new(_temp_settings_path())
+	settings.set_device_override("gamepad", "none")
+	settings.set_device_override("keyboard", "none")
+	var bar = UIKitScript.key_hint_bar([["A", "Select"]], settings)
+	assert_not_null(bar.find_child("NeutralHint", true, false))
+	assert_null(bar.find_child("Glyph_accept", true, false))
+	bar.free()
+	# Keyboard-only: the token hint becomes a keycap, never a face chip.
+	settings.set_device_override("keyboard", "connected")
+	var keys = UIKitScript.key_hint_bar([["A", "Select"]], settings)
+	var glyph = keys.find_child("Glyph_accept", true, false)
+	assert_not_null(glyph)
+	assert_false(glyph._shown_controller())
+	assert_true(glyph._shown_keyboard())
+	keys.free()
+
+
+func test_settings_overlay_devices_section() -> void:
+	var settings = UISettingsScript.new(_temp_settings_path())
+	settings.set_device_override("gamepad", "none")
+	var overlay = SettingsOverlayScript.new()
+	overlay.settings = settings
+	overlay._build()
+	overlay._sync_controls()
+	assert_eq(overlay._gamepad_buttons.size(), 3)
+	assert_eq(overlay._keyboard_buttons.size(), 3)
+	assert_eq(overlay._gamepad_status.text, "none")
+	assert_true(overlay._keyboard_status.text in ["connected", "none"])
+	assert_true((overlay._gamepad_buttons["none"] as Button).button_pressed)
+	assert_true((overlay._keyboard_buttons["auto"] as Button).button_pressed)
+	overlay.free()
 
 
 func test_hint_bar_renders_binding_glyphs() -> void:

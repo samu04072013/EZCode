@@ -9,8 +9,14 @@ extends RefCounted
 
 signal changed
 signal binding_changed(action: String)
+## Emitted when a connected-device answer changes (plug/unplug, simulation,
+## first key event). Payload is the resolved (gamepad, keyboard) pair.
+signal devices_changed(gamepad: bool, keyboard: bool)
 
 const DEFAULT_PATH := "user://settings.cfg"
+
+## Device simulation values: probe the hardware, force present, force absent.
+const DEVICE_MODES: Array[String] = ["auto", "connected", "none"]
 
 ## UI actions exposed in the settings menu, in display order.
 const ACTIONS: Array[String] = [
@@ -67,10 +73,25 @@ var input_mode := "auto"      # "auto" | "controller" | "keyboard"
 var last_device := "controller"
 var bindings := {}
 
+## Device simulation overrides, persisted so a test rig keeps its setup:
+## "auto" probes the hardware, "connected" / "none" force the answer.
+var gamepad_override := "auto"
+var keyboard_override := "auto"
+## Injectable probes for tests and captures; an empty Callable means the
+## real OS probe is used.
+var gamepad_probe: Callable
+var keyboard_probe: Callable
+
+var _keyboard_seen := false
+var _last_gamepad := true
+var _last_keyboard := true
+
 
 func _init(config_path := DEFAULT_PATH) -> void:
 	path = config_path
 	_reset_bindings()
+	_last_gamepad = is_gamepad_connected()
+	_last_keyboard = is_keyboard_connected()
 
 
 # --------------------------------------------------------------------------
@@ -151,6 +172,80 @@ func _apply_action(action: String) -> void:
 
 
 # --------------------------------------------------------------------------
+# Devices
+# --------------------------------------------------------------------------
+
+## True when a joypad is connected (or simulated as connected).
+func is_gamepad_connected() -> bool:
+	if gamepad_override == "connected":
+		return true
+	if gamepad_override == "none":
+		return false
+	if gamepad_probe.is_valid():
+		return bool(gamepad_probe.call())
+	return not Input.get_connected_joypads().is_empty()
+
+
+## True when a keyboard can send input. There is no universal API for this:
+## a key event seen this session counts, and desktop platforms are assumed
+## to have one. Simulation overrides and injected probes take precedence.
+func is_keyboard_connected() -> bool:
+	if keyboard_override == "connected":
+		return true
+	if keyboard_override == "none":
+		return false
+	if keyboard_probe.is_valid():
+		return bool(keyboard_probe.call())
+	if _keyboard_seen:
+		return true
+	return OS.has_feature("pc")
+
+
+## Force a device answer ("auto" | "connected" | "none") and re-evaluate.
+func set_device_override(device: String, value: String) -> void:
+	if value not in DEVICE_MODES:
+		return
+	if device == "gamepad":
+		if gamepad_override == value:
+			return
+		gamepad_override = value
+	elif device == "keyboard":
+		if keyboard_override == value:
+			return
+		keyboard_override = value
+	else:
+		return
+	refresh_devices()
+
+
+## Re-evaluate connectivity, emitting devices_changed only when the answer
+## actually moved. Callers that change probes or overrides call this.
+func refresh_devices() -> void:
+	var pad := is_gamepad_connected()
+	var kb := is_keyboard_connected()
+	if pad == _last_gamepad and kb == _last_keyboard:
+		return
+	_last_gamepad = pad
+	_last_keyboard = kb
+	devices_changed.emit(pad, kb)
+	changed.emit()
+
+
+## Hook for Input.joy_connection_changed, forwarded by the shell.
+func handle_joy_connection_changed(_device: int = 0, _connected: bool = true) -> void:
+	refresh_devices()
+
+
+## Track that a physical key reached us: portable evidence of a keyboard on
+## platforms without the desktop assumption.
+func note_key_event() -> void:
+	if _keyboard_seen:
+		return
+	_keyboard_seen = true
+	refresh_devices()
+
+
+# --------------------------------------------------------------------------
 # Input mode
 # --------------------------------------------------------------------------
 
@@ -169,23 +264,42 @@ func note_device(device: String) -> void:
 		changed.emit()
 
 
-## Controller glyphs visible for the current input mode.
+## Controller glyphs visible: only with a connected pad, and never when the
+## user explicitly picked Keyboard while a keyboard is available.
 func shows_controller() -> bool:
-	return input_mode != "keyboard"
+	if not is_gamepad_connected():
+		return false
+	return input_mode != "keyboard" or not is_keyboard_connected()
 
 
-## Keyboard keycaps visible for the current input mode.
+## Keyboard keycaps visible: only with a connected keyboard, and never when
+## the user explicitly picked Controller while a pad is available.
 func shows_keyboard() -> bool:
-	return input_mode != "controller"
+	if not is_keyboard_connected():
+		return false
+	return input_mode != "controller" or not is_gamepad_connected()
 
 
-## Which device a single glyph should show in Auto mode.
+## Which device a single glyph should show, honouring the mode preference and
+## falling back to whatever device is actually connected.
 func primary_style() -> String:
 	if input_mode == "controller":
-		return "controller"
+		if is_gamepad_connected():
+			return "controller"
+		return "keyboard" if is_keyboard_connected() else ""
 	if input_mode == "keyboard":
+		if is_keyboard_connected():
+			return "keyboard"
+		return "controller" if is_gamepad_connected() else ""
+	if last_device == "controller" and is_gamepad_connected():
+		return "controller"
+	if last_device == "keyboard" and is_keyboard_connected():
 		return "keyboard"
-	return last_device
+	if is_gamepad_connected():
+		return "controller"
+	if is_keyboard_connected():
+		return "keyboard"
+	return ""
 
 
 # --------------------------------------------------------------------------
@@ -225,12 +339,19 @@ func load() -> bool:
 	last_device = String(cfg.get_value("input", "last_device", "controller"))
 	if last_device not in ["controller", "keyboard"]:
 		last_device = "controller"
+	gamepad_override = String(cfg.get_value("devices", "gamepad", "auto"))
+	if gamepad_override not in DEVICE_MODES:
+		gamepad_override = "auto"
+	keyboard_override = String(cfg.get_value("devices", "keyboard", "auto"))
+	if keyboard_override not in DEVICE_MODES:
+		keyboard_override = "auto"
 	for action in ACTIONS:
 		var d: Dictionary = DEFAULTS[action]
 		bindings[action] = {
 			"joy": int(cfg.get_value("bindings", "%s_joy" % action, int(d["joy"]))),
 			"key": int(cfg.get_value("bindings", "%s_key" % action, int(d["key"]))),
 		}
+	refresh_devices()
 	return true
 
 
@@ -240,6 +361,8 @@ func save() -> bool:
 	cfg.set_value("display", "layout", layout)
 	cfg.set_value("input", "mode", input_mode)
 	cfg.set_value("input", "last_device", last_device)
+	cfg.set_value("devices", "gamepad", gamepad_override)
+	cfg.set_value("devices", "keyboard", keyboard_override)
 	for action in ACTIONS:
 		cfg.set_value("bindings", "%s_joy" % action, joy_for(action))
 		cfg.set_value("bindings", "%s_key" % action, key_for(action))

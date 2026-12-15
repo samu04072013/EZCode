@@ -152,8 +152,12 @@ static func input_glyph(settings, action: String, style := "") -> Control:
 
 
 ## Shortcut chip for the command palette: action glyphs when the shortcut is a
-## controller token, a plain keycap otherwise ("Ctrl+S", "F10").
+## controller token, a plain keycap otherwise ("Ctrl+S", "F10"). With no input
+## device connected the glyph would be empty, so a neutral "?" is shown.
 static func shortcut_chip(settings, shortcut: String) -> Control:
+	if settings != null and (TOKEN_ACTIONS.has(shortcut) or shortcut == "L/R"):
+		if settings.primary_style() == "":
+			return keycap("?")
 	if settings != null and TOKEN_ACTIONS.has(shortcut):
 		return input_glyph(settings, TOKEN_ACTIONS[shortcut])
 	if settings != null and shortcut == "L/R":
@@ -171,6 +175,15 @@ static func key_hint_bar(pairs: Array, settings = null) -> Control:
 	var row := HBoxContainer.new()
 	row.name = "KeyHintBar"
 	row.add_theme_constant_override("separation", 12)
+	# No pad and no keyboard: nothing can be pressed, so say so once instead
+	# of rendering device glyphs that do not exist.
+	if settings != null and settings.primary_style() == "":
+		var neutral := Label.new()
+		neutral.name = "NeutralHint"
+		neutral.text = "Press any button"
+		neutral.theme_type_variation = "Faint"
+		row.add_child(neutral)
+		return row
 	for pair in pairs:
 		var key := ""
 		var text := ""

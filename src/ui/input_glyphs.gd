@@ -108,19 +108,23 @@ static func controller_glyph(joy: int) -> Dictionary:
 	return {"kind": "generic", "label": "Btn %d" % joy, "joy": joy}
 
 
-## Full resolution for one action under the current settings.
+## Full resolution for one action under the current settings and connected
+## devices. "neutral" means no input device is available at all.
 static func resolve(p_settings, p_action: String) -> Dictionary:
 	var joy: int = p_settings.joy_for(p_action)
 	var key: int = p_settings.key_for(p_action)
 	var primary: String = p_settings.primary_style()
+	var show_controller: bool = p_settings.shows_controller()
+	var show_keyboard: bool = p_settings.shows_keyboard()
 	return {
 		"action": p_action,
 		"joy": joy,
 		"key": key,
 		"controller": controller_glyph(joy),
 		"keyboard": {"kind": "key", "label": key_label(key), "key": key},
-		"show_controller": p_settings.shows_controller(),
-		"show_keyboard": p_settings.shows_keyboard(),
+		"show_controller": show_controller,
+		"show_keyboard": show_keyboard,
+		"neutral": not show_controller and not show_keyboard,
 		"primary": primary,
 	}
 
@@ -155,26 +159,27 @@ func _on_settings_changed() -> void:
 	queue_redraw()
 
 
+## Device-aware: a controller chip only appears when a pad is connected and
+## the mode allows it; same for the keycap. "both" ignores the mode but still
+## respects connectivity.
 func _shown_controller() -> bool:
 	if settings == null:
-		return true
-	if style == "controller":
-		return true
+		return style != "keyboard"
 	if style == "keyboard":
 		return false
-	if style == "both" or style == "":
-		return settings.shows_controller()
-	return true
+	if style == "both":
+		return settings.is_gamepad_connected()
+	return settings.shows_controller()
 
 
 func _shown_keyboard() -> bool:
-	if settings == null or style == "controller":
+	if settings == null:
+		return style == "both"
+	if style == "controller":
 		return false
-	if style == "keyboard":
-		return true
-	if style == "both" or style == "":
-		return settings.shows_keyboard()
-	return false
+	if style == "both":
+		return settings.is_keyboard_connected()
+	return settings.shows_keyboard()
 
 
 func _font_size() -> int:

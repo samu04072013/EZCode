@@ -90,6 +90,7 @@ var _toast_box: VBoxContainer
 var _palette: Control
 var _settings = null
 var _settings_overlay = null
+var _hint_pairs: Array = []
 var _last_focus: Control
 var _rail_buttons := {}
 var _rail_accents := {}
@@ -103,6 +104,7 @@ var _tab_labels := {}
 func _ready() -> void:
 	_settings = UISettingsScript.new()
 	_settings.load()
+	_apply_device_flags()
 	theme = ThemeFactory.scaled(App.theme, _settings.scale) if App.theme != null else ThemeFactory.build()
 	# The persisted layout is a preference; a capture --mode flag wins.
 	if not App.debug_flags.has("mode"):
@@ -112,6 +114,10 @@ func _ready() -> void:
 	# Applied after the shell's own actions exist so remaps stick.
 	_settings.apply_bindings()
 	_build()
+	# Devices plug in and out while the shell runs: glyphs follow live.
+	if not Input.joy_connection_changed.is_connected(_on_joy_connection_changed):
+		Input.joy_connection_changed.connect(_on_joy_connection_changed)
+	_settings.devices_changed.connect(_on_devices_changed)
 	App.tool_changed.connect(_on_tool_changed)
 	App.mode_changed.connect(_on_mode_changed)
 	App.toast_requested.connect(_toast)
@@ -143,8 +149,43 @@ func _input(event: InputEvent) -> void:
 		_settings.note_device("controller")
 	elif event is InputEventKey and event.pressed:
 		_settings.note_device("keyboard")
+		_settings.note_key_event()
 	elif event is InputEventMouseButton and event.pressed:
 		_settings.note_device("keyboard")
+
+
+## Debug/capture hook: `--devices=both|controller|keyboard|none` simulates
+## hardware so glyph states can be photographed without a pad plugged in.
+func _apply_device_flags() -> void:
+	var flag := String(App.debug_flags.get("devices", ""))
+	match flag:
+		"both":
+			_settings.gamepad_override = "connected"
+			_settings.keyboard_override = "connected"
+		"controller", "pad":
+			_settings.gamepad_override = "connected"
+			_settings.keyboard_override = "none"
+		"keyboard":
+			_settings.gamepad_override = "none"
+			_settings.keyboard_override = "connected"
+		"none":
+			_settings.gamepad_override = "none"
+			_settings.keyboard_override = "none"
+		_:
+			return
+	_settings.refresh_devices()
+
+
+func _on_joy_connection_changed(_device: int, _connected: bool) -> void:
+	if _settings != null:
+		_settings.handle_joy_connection_changed()
+
+
+## A device appeared or vanished: rebuild the footer so neutral hints can be
+## replaced by real glyphs (and vice versa).
+func _on_devices_changed(_gamepad: bool, _keyboard: bool) -> void:
+	if not _hint_pairs.is_empty():
+		_set_hints(_hint_pairs)
 
 
 func _process(_delta: float) -> void:
@@ -832,6 +873,7 @@ func _default_hints() -> Array:
 ## Replace the footer legend. Called by focused widgets, the workspace rows and
 ## mode changes so the bar always describes what the player can do right now.
 func _set_hints(pairs: Array) -> void:
+	_hint_pairs = pairs
 	if _hint_slot == null:
 		return
 	for child in _hint_slot.get_children():
