@@ -2,6 +2,7 @@ extends TestCase
 ## P5 - project persistence on the simulated SD card.
 
 const StoreScript := preload("res://src/io/project_store.gd")
+const BrowserModel := preload("res://src/io/project_browser_model.gd")
 
 var _root := ""
 var _prev_env := ""
@@ -372,6 +373,87 @@ func test_large_project_save_is_quick() -> void:
 	print("      [p5] 1 MB project: save %d ms, load %d ms, %d KB on disk" % [save_ms, load_ms, size_kb])
 	assert_true(save_ms < 10000, "save is not pathologically slow (%d ms)" % save_ms)
 	assert_true(load_ms < 10000, "load is not pathologically slow (%d ms)" % load_ms)
+
+
+# --------------------------------------------------------------------------
+# Browser model (search, row verbs, dirty indicator)
+# --------------------------------------------------------------------------
+
+func test_search_filters_projects() -> void:
+	var entries: Array = [
+		{"name": "Neon Pong", "path": "user://sd_card/ezcode/neon_pong.ezp"},
+		{"name": "Star Drifter", "path": "user://sd_card/ezcode/star_drifter.ezp"},
+		{"name": "Chip Tune", "path": "user://sd_card/ezcode/chip_tune.ezp"},
+	]
+	assert_eq(BrowserModel.filter_entries(entries, "").size(), 3)
+	assert_eq(BrowserModel.filter_entries(entries, "star").size(), 1)
+	assert_eq(BrowserModel.filter_entries(entries, "PONG").size(), 1)
+	assert_eq(BrowserModel.filter_entries(entries, "star drifter").size(), 1, "all terms must match")
+	assert_eq(BrowserModel.filter_entries(entries, "star pong").size(), 0)
+	assert_eq(BrowserModel.filter_entries(entries, "ezp").size(), 3, "paths are searchable")
+	assert_eq(BrowserModel.filter_entries(entries, "  ").size(), 3, "blank query keeps all")
+
+
+func test_row_verb_state() -> void:
+	var ok: Dictionary = BrowserModel.verbs_for({"path": "user://x/alpha.ezp"})
+	assert_true(bool(ok["open"]))
+	assert_true(bool(ok["rename"]))
+	assert_true(bool(ok["duplicate"]))
+	assert_true(bool(ok["delete"]))
+
+	var broken: Dictionary = BrowserModel.verbs_for({"path": "user://x/bad.ezp", "broken": true})
+	assert_false(bool(broken["open"]), "broken archive cannot be opened")
+	assert_false(bool(broken["rename"]))
+	assert_false(bool(broken["duplicate"]))
+	assert_true(bool(broken["delete"]), "broken archive can still be deleted")
+
+	var none: Dictionary = BrowserModel.verbs_for({})
+	assert_false(bool(none["open"]))
+	assert_false(bool(none["delete"]))
+
+
+func test_dirty_indicator_tracks_edits() -> void:
+	var p := ProjectData.new_demo()
+	var model := BrowserModel.new()
+	var fp: int = BrowserModel.fingerprint(p)
+	model.reset("user://x/neon_pong.ezp", fp)
+	assert_false(model.is_dirty(p), "fresh baseline is clean")
+	var clean: Dictionary = model.dirty_state(p, "user://x/neon_pong.ezp")
+	assert_false(bool(clean["dirty"]))
+	assert_eq(String(clean["tone"]), "ok")
+
+	# Script edit is detected.
+	p.scripts["main.lua"] = String(p.scripts["main.lua"]) + "\n-- edit"
+	assert_true(model.is_dirty(p), "script edits make it dirty")
+	var dirty: Dictionary = model.dirty_state(p, "user://x/neon_pong.ezp")
+	assert_true(bool(dirty["dirty"]))
+	assert_eq(String(dirty["tone"]), "warn")
+	assert_true(String(dirty["text"]).to_lower().contains("unsaved"))
+
+	# Sprite pixel edit is detected too (content hashing, not just sizes).
+	model.reset("user://x/neon_pong.ezp", BrowserModel.fingerprint(p))
+	assert_false(model.is_dirty(p))
+	p.sprites["ball"]["frames"][0]["pixels"][0] = 9
+	assert_true(model.is_dirty(p), "sprite pixel edits make it dirty")
+
+	# A project that has never been saved has no baseline.
+	var unsaved: Dictionary = model.dirty_state(p, "")
+	assert_true(bool(unsaved["dirty"]))
+	assert_true(String(unsaved["text"]).to_lower().contains("unsaved"))
+
+
+func test_browser_formatting() -> void:
+	assert_eq(BrowserModel.fmt_bytes(512), "512 B")
+	assert_eq(BrowserModel.fmt_bytes(2048), "2.0 KB")
+	assert_eq(BrowserModel.fmt_bytes(3 * 1024 * 1024), "3.0 MB")
+	var now := 1_800_000_000
+	assert_eq(BrowserModel.fmt_modified(now - 20, now), "just now")
+	assert_eq(BrowserModel.fmt_modified(now - 120, now), "2 min ago")
+	assert_eq(BrowserModel.fmt_modified(now - 7200, now), "2 h ago")
+	assert_eq(BrowserModel.fmt_modified(0, now), "unknown")
+	assert_eq(BrowserModel.fmt_counts({"scripts": 2, "sprites": 1, "sounds": 0, "graphs": 3}),
+		"2 scripts · 1 sprite · 3 graphs")
+	assert_eq(BrowserModel.fmt_counts({}), "empty project")
 
 
 # --------------------------------------------------------------------------
