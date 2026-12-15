@@ -71,6 +71,7 @@ func _make_runner(host: LuaHost = null, sources = null):
 func test_runner_start_stop_state_machine() -> void:
 	var lua := FakeLua.new()
 	var runner = _make_runner(lua)
+	runner.call_start_function = true
 	assert_eq(runner.state, Runner.STATE_IDLE)
 	assert_true(runner.start())
 	assert_eq(runner.state, Runner.STATE_RUNNING)
@@ -81,6 +82,17 @@ func test_runner_start_stop_state_machine() -> void:
 	runner.stop()
 	assert_eq(runner.state, Runner.STATE_IDLE)
 	assert_gt(float(lua.stopped), 0.0)
+
+
+func test_runner_leaves_start_to_frame_by_default() -> void:
+	# A full LuaHost runs start() on the first frame; the runner must not
+	# call it a second time.
+	var lua := FakeLua.new()
+	var runner = _make_runner(lua)
+	assert_false(runner.call_start_function)
+	assert_true(runner.start())
+	assert_eq(lua.start_function_calls, 0)
+	assert_eq(lua.started, 1)
 
 
 func test_runner_pause_resume_step() -> void:

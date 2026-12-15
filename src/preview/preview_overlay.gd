@@ -112,12 +112,30 @@ func _build_api() -> Dictionary:
 	return _api.build_api()
 
 
-## Every Lua source the preview should load: project scripts plus one
-## generated chunk per logic graph.
+## Compatibility shim, loaded before the project's own scripts.
+## The Godot->Lua bridge returns a single value per call, but the shared
+## demo API expects `local ax, ay = btn("left")`. If btn() hands back a
+## Vector2-style table, unpack it into two numbers; if a future bridge
+## already returns two values, pass them through untouched.
+const BOOT_SHIM := """local _preview_btn = btn
+if _preview_btn then
+  function btn(name)
+    local a, b = _preview_btn(name)
+    if b ~= nil then return a, b end
+    if type(a) == "table" and a.x ~= nil then return a.x, a.y end
+    return a
+  end
+end
+"""
+
+
+## Every Lua source the preview should load: a small boot shim, project
+## scripts, and one generated chunk per logic graph.
 func _collect_sources() -> Dictionary:
 	var sources := {}
 	if App.project == null:
 		return sources
+	sources["__preview_boot.lua"] = BOOT_SHIM
 	for name in App.project.scripts:
 		sources[String(name)] = String(App.project.scripts[name])
 	for graph_name in App.project.graphs:

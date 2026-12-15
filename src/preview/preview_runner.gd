@@ -27,8 +27,10 @@ var api_provider := Callable()
 var source_provider := Callable()
 ## Script that runs last (libraries go first, the entry script goes last).
 var entry_name := "main.lua"
-## Call the game's start() once after loading, if it defines one.
-var call_start_function := true
+## LuaHost.frame() is the contract's "one game frame", and a full runtime
+## (see src/lua) runs start() on the first frame itself. Only enable this for
+## hosts whose frame() does not manage the lifecycle, or start() runs twice.
+var call_start_function := false
 
 var state: StringName = STATE_IDLE
 var offline := false
