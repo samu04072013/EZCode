@@ -11,8 +11,8 @@ const PANEL_3 := Color("#1f2a42")
 const LINE := Color("#26314b")
 const LINE_SOFT := Color("#1b2437")
 const TEXT := Color("#e9edf8")
-const TEXT_DIM := Color("#8d97b0")
-const TEXT_FAINT := Color("#5b657f")
+const TEXT_DIM := Color("#9aa4bd")
+const TEXT_FAINT := Color("#7883a0")
 const MINT := Color("#20e3b2")
 const CYAN := Color("#5ed4ff")
 const PINK := Color("#ff5d8f")
@@ -217,6 +217,15 @@ static func _style_buttons(t: Theme) -> void:
 	t.set_color("font_hover_color", "PaletteRow", TEXT)
 	t.set_color("font_focus_color", "PaletteRow", TEXT)
 	t.set_font_size("font_size", "PaletteRow", 16)
+
+	# Workspace list rows (tool scaffold) ----------------------------------------
+	t.set_type_variation("ListItem", "Button")
+	t.set_stylebox("normal", "ListItem", _box(Color(0, 0, 0, 0), 8, Color(0, 0, 0, 0), 0, 10, 6))
+	t.set_stylebox("hover", "ListItem", _box(PANEL_2, 8, LINE_SOFT, 1, 10, 6))
+	t.set_stylebox("pressed", "ListItem", _box(PANEL_2, 8, MINT, 1, 10, 6))
+	t.set_stylebox("focus", "ListItem", _box(Color(MINT, 0.08), 8, MINT, 2, 10, 6))
+	t.set_color("font_color", "ListItem", TEXT)
+	t.set_font_size("font_size", "ListItem", 16)
 
 
 # --------------------------------------------------------------------------

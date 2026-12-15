@@ -5,6 +5,7 @@ extends TestCase
 const SHELL_PATH := "res://src/ui/editor_shell.gd"
 const UIKitScript := preload("res://src/ui/ui_kit.gd")
 const PaletteScript := preload("res://src/ui/command_palette.gd")
+const ScaffoldScript := preload("res://src/ui/tool_scaffold.gd")
 
 
 func _make_shell():
@@ -118,6 +119,14 @@ func test_ui_kit_keycap() -> void:
 	cap.free()
 
 
+func test_ui_kit_tool_icon() -> void:
+	var icon = UIKitScript.tool_icon(&"sprite", ThemeFactory.PINK, 16)
+	assert_true(icon is Control)
+	assert_eq(icon.custom_minimum_size, Vector2(16, 16))
+	assert_eq(icon.kind, &"sprite")
+	icon.free()
+
+
 # --------------------------------------------------------------------------
 # Command palette
 # --------------------------------------------------------------------------
@@ -199,3 +208,54 @@ func test_shell_builds_both_navigation_sets() -> void:
 		assert_true(shell._rail_buttons.has(id))
 		assert_true(shell._tab_buttons.has(id))
 	shell.free()
+
+
+# --------------------------------------------------------------------------
+# Tool workspace + contextual chrome
+# --------------------------------------------------------------------------
+
+func test_shell_tool_header_echoes_tool() -> void:
+	var shell = _make_shell()
+	shell._refresh_tool_header(&"sound")
+	assert_eq(shell._tool_title.text, "Sound")
+	assert_eq(shell._tool_sub.text, "CHIPTUNE")
+	assert_eq(shell._tool_icon_slot.get_child_count(), 1)
+	shell._refresh_tool_header(&"graph")
+	assert_eq(shell._tool_title.text, "Logic")
+	shell.free()
+
+
+func test_shell_context_hints_replace_legend() -> void:
+	var shell = _make_shell()
+	shell._set_hints([["A", "Inspect"], ["B", "Back"]])
+	assert_eq(shell._hint_slot.get_child_count(), 1)
+	var bar = shell._hint_slot.get_child(0)
+	assert_eq(bar.get_child_count(), 2)
+	shell._set_hints(shell._default_hints())
+	assert_eq(shell._hint_slot.get_child_count(), 1)
+	shell.free()
+
+
+func test_scaffold_lists_project_content() -> void:
+	var scaffold = ScaffoldScript.new()
+	scaffold.setup(&"code", ProjectData.new_demo())
+	assert_eq(scaffold._entries.size(), 2)
+	assert_eq(scaffold._rows.size(), 2)
+	var names := scaffold.find_children("Name", "Label", true, false)
+	assert_eq(names.size(), 2)
+	# script_names() is sorted: lib/util.lua comes first.
+	scaffold.select_entry(0)
+	assert_eq(scaffold._detail_title.text, "lib/util.lua")
+	assert_true(scaffold._detail.get_child_count() > 0)
+	assert_true(scaffold.find_child("Preview", true, false) != null)
+	scaffold.free()
+
+
+func test_scaffold_populates_every_tool() -> void:
+	var demo := ProjectData.new_demo()
+	for tool_id in [&"code", &"graph", &"sprite", &"sound", &"files"]:
+		var scaffold = ScaffoldScript.new()
+		scaffold.setup(tool_id, demo)
+		assert_true(scaffold._entries.size() >= 1, "no entries for %s" % tool_id)
+		assert_true(scaffold.find_child("PanelTitle", true, false) != null)
+		scaffold.free()

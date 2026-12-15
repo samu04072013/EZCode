@@ -13,6 +13,8 @@ extends RefCounted
 ## card.add_child(UIKit.empty_state("No project yet", "Save one from the editor.", ThemeFactory.MINT))
 ## [/codeblock]
 
+const ToolIconScript := preload("res://src/ui/tool_icon.gd")
+
 
 # --------------------------------------------------------------------------
 # Public helpers
@@ -198,3 +200,13 @@ static func keycap(text: String) -> PanelContainer:
 	label.theme_type_variation = "KeycapLabel"
 	cap.add_child(label)
 	return cap
+
+
+## Consistent vector icon for a tool ("code", "graph", "sprite", "sound",
+## "files") or an action ("run", "menu"). Drawn with primitives, so it never
+## depends on a glyph being present in the UI font.
+static func tool_icon(kind: StringName, color: Color = ThemeFactory.MINT,
+		size: int = 20) -> Control:
+	var icon: Control = ToolIconScript.new()
+	icon.setup(kind, color, size)
+	return icon

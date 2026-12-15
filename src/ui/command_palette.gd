@@ -274,7 +274,13 @@ func _make_row(cmd: Dictionary) -> Button:
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 10)
 	margin.add_child(row)
-	row.add_child(UiKit.accent_dot(cmd.get("accent", ThemeFactory.MINT)))
+	var icon_kind := StringName(cmd.get("icon", ""))
+	if icon_kind != &"":
+		var icon := UiKit.tool_icon(icon_kind, cmd.get("accent", ThemeFactory.MINT), 18)
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(icon)
+	else:
+		row.add_child(UiKit.accent_dot(cmd.get("accent", ThemeFactory.MINT)))
 
 	var label := Label.new()
 	label.text = String(cmd.get("label", ""))

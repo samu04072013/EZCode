@@ -34,6 +34,7 @@ const TOOL_ORDER: Array[StringName] = [&"code", &"graph", &"sprite", &"sound", &
 ## class cache (headless test runs, fresh checkouts).
 const UiKit := preload("res://src/ui/ui_kit.gd")
 const CommandPaletteScript := preload("res://src/ui/command_palette.gd")
+const ToolScaffoldScript := preload("res://src/ui/tool_scaffold.gd")
 
 ## Optional full-screen overlays owned by other pieces (e.g. the preview runner).
 ## They connect to App signals themselves; the shell only mounts them.
@@ -46,6 +47,13 @@ const GAP := 8
 
 var _root: VBoxContainer
 var _content: MarginContainer
+var _content_col: VBoxContainer
+var _tool_header: HBoxContainer
+var _tool_icon_slot: HBoxContainer
+var _tool_title: Label
+var _tool_sub: Label
+var _tool_context: Label
+var _view_slot: MarginContainer
 var _rail_panel: PanelContainer
 var _rail: VBoxContainer
 var _rail_menu: Button
@@ -78,6 +86,8 @@ var _palette: Control
 var _last_focus: Control
 var _rail_buttons := {}
 var _rail_accents := {}
+var _rail_titles := {}
+var _rail_hints := {}
 var _tab_buttons := {}
 var _tab_accents := {}
 var _tab_labels := {}
@@ -158,6 +168,18 @@ func _build() -> void:
 	_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	mid.add_child(_content)
 
+	_content_col = VBoxContainer.new()
+	_content_col.name = "ContentColumn"
+	_content_col.add_theme_constant_override("separation", 12)
+	_content.add_child(_content_col)
+	_content_col.add_child(_build_tool_header())
+
+	_view_slot = MarginContainer.new()
+	_view_slot.name = "ViewSlot"
+	_view_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_view_slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_content_col.add_child(_view_slot)
+
 	_tab_panel = PanelContainer.new()
 	_tab_panel.name = "TabPanel"
 	_tab_panel.theme_type_variation = "BottomTabs"
@@ -188,6 +210,80 @@ func _build_backdrop() -> Control:
 	tex.fill_to = Vector2(0.5, 1.0)
 	rect.texture = tex
 	return rect
+
+
+## Persistent identity strip above the mounted view: tool icon, name, one-line
+## hint and a live context string. This is what makes the tool model readable
+## at a glance no matter which view is plugged in.
+func _build_tool_header() -> Control:
+	_tool_header = HBoxContainer.new()
+	_tool_header.name = "ToolHeader"
+	_tool_header.add_theme_constant_override("separation", 10)
+	_tool_header.custom_minimum_size = Vector2(0, 40)
+
+	_tool_icon_slot = HBoxContainer.new()
+	_tool_icon_slot.name = "ToolIconSlot"
+	_tool_icon_slot.add_theme_constant_override("separation", 0)
+	_tool_icon_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_tool_header.add_child(_tool_icon_slot)
+
+	_tool_title = Label.new()
+	_tool_title.name = "ToolTitle"
+	_tool_title.theme_type_variation = "H2"
+	_tool_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_tool_header.add_child(_tool_title)
+
+	_tool_sub = Label.new()
+	_tool_sub.name = "ToolSubtitle"
+	_tool_sub.theme_type_variation = "SectionLabel"
+	_tool_sub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_tool_header.add_child(_tool_sub)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tool_header.add_child(spacer)
+
+	_tool_context = Label.new()
+	_tool_context.name = "ToolContext"
+	_tool_context.theme_type_variation = "Faint"
+	_tool_context.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_tool_header.add_child(_tool_context)
+	return _tool_header
+
+
+## Refresh the header for [param id] without touching the mounted view.
+func _refresh_tool_header(id: StringName) -> void:
+	if _tool_header == null:
+		return
+	var def: Dictionary = VIEWS.get(id, VIEWS[&"code"])
+	for child in _tool_icon_slot.get_children():
+		_tool_icon_slot.remove_child(child)
+		child.queue_free()
+	_tool_icon_slot.add_child(UiKit.tool_icon(id, def.accent, 22))
+	_tool_title.text = String(def.label)
+	_tool_sub.text = String(def.hint).to_upper()
+	_tool_context.text = _context_for_tool(id)
+
+
+## Short right-aligned context string, e.g. "2 SCRIPTS" or the save location.
+func _context_for_tool(id: StringName) -> String:
+	var project: ProjectData = App.project if App != null else null
+	if id == &"files":
+		if App != null and App.current_path != "":
+			return App.current_path.get_file().to_upper()
+		return "SD CARD"
+	if project == null:
+		return ""
+	match id:
+		&"code":
+			return "%d SCRIPTS" % project.scripts.size()
+		&"graph":
+			return "%d GRAPHS" % project.graphs.size()
+		&"sprite":
+			return "%d SPRITES" % project.sprites.size()
+		&"sound":
+			return "%d SOUNDS" % project.sounds.size()
+	return ""
 
 
 func _build_topbar() -> Control:
@@ -267,6 +363,8 @@ func _build_topbar() -> Control:
 	seg_row.add_child(_mode_tv)
 	seg_row.add_child(_mode_handheld)
 	row.add_child(seg)
+	_bind_hints(_mode_tv, [["A", "Switch to TV"], ["F7", "Toggle mode"]])
+	_bind_hints(_mode_handheld, [["A", "Switch to Handheld"], ["F7", "Toggle mode"]])
 
 	# Menu (command palette) ----------------------------------------------------
 	_menu_button = Button.new()
@@ -277,6 +375,7 @@ func _build_topbar() -> Control:
 	_menu_button.tooltip_text = "Command palette (Start / F10)"
 	_menu_button.pressed.connect(_toggle_palette)
 	row.add_child(_menu_button)
+	_bind_hints(_menu_button, [["A", "Open commands"], ["Start", "Toggle"]])
 
 	# Run -----------------------------------------------------------------------
 	_run_button = Button.new()
@@ -288,6 +387,7 @@ func _build_topbar() -> Control:
 	_run_button.tooltip_text = "Run the project (Y / F5)"
 	_run_button.pressed.connect(_on_run_pressed)
 	row.add_child(_run_button)
+	_bind_hints(_run_button, [["A", "Run / stop"], ["Y", "Run"], ["F5", "Run"]])
 	return bar
 
 
@@ -335,6 +435,7 @@ func _build_rail() -> void:
 	_rail_menu.tooltip_text = "Command palette (Start / F10)"
 	_rail_menu.pressed.connect(_toggle_palette)
 	_rail.add_child(_rail_menu)
+	_bind_hints(_rail_menu, [["A", "Open commands"]])
 
 	_rail_footer = Label.new()
 	_rail_footer.text = "Godot 4.7 · Lua 5.4"
@@ -352,14 +453,16 @@ func _rail_item(id: StringName) -> Button:
 	b.toggle_mode = true
 	b.button_group = _tool_group
 	b.focus_mode = Control.FOCUS_ALL
-	b.custom_minimum_size = Vector2(0, 54)
+	b.custom_minimum_size = Vector2(0, 58)
 	b.tooltip_text = String(def.hint)
 	b.pressed.connect(func() -> void: App.set_tool(tool_id))
+	_apply_selected_style(b, def.accent)
+	_bind_hints(b, [["A", "Open %s" % def.label], ["L/R", "Switch"], ["Y", "Run"], ["Start", "Menu"]])
 
 	var margin := MarginContainer.new()
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_left", 10)
 	margin.add_theme_constant_override("margin_right", 8)
 	b.add_child(margin)
 
@@ -370,30 +473,64 @@ func _rail_item(id: StringName) -> Button:
 
 	var accent := ColorRect.new()
 	accent.color = def.accent
-	accent.modulate = Color(1, 1, 1, 0.45)
+	accent.modulate = Color(1, 1, 1, 0.35)
 	accent.custom_minimum_size = Vector2(3, 0)
 	accent.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(accent)
 	_rail_accents[id] = accent
 
+	var icon := UiKit.tool_icon(id, def.accent, 18)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(icon)
+
 	var v := VBoxContainer.new()
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	v.add_theme_constant_override("separation", -2)
+	v.add_theme_constant_override("separation", -1)
 	row.add_child(v)
 
 	var title := Label.new()
 	title.text = String(def.label)
+	title.add_theme_font_size_override("font_size", 17)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(title)
+	_rail_titles[id] = title
 
 	var hint := Label.new()
 	hint.text = String(def.hint)
 	hint.theme_type_variation = "Faint"
+	hint.add_theme_font_size_override("font_size", 12)
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(hint)
+	_rail_hints[id] = hint
 	return b
+
+
+## Per-instance selected style so each tool's active state uses its own accent
+## instead of one shared mint outline.
+func _apply_selected_style(button: Button, accent: Color) -> void:
+	var selected := StyleBoxFlat.new()
+	selected.bg_color = Color(accent, 0.16)
+	selected.border_color = Color(accent, 0.8)
+	selected.set_border_width_all(1)
+	selected.set_corner_radius_all(10)
+	selected.content_margin_left = 10
+	selected.content_margin_right = 10
+	selected.content_margin_top = 8
+	selected.content_margin_bottom = 8
+	button.add_theme_stylebox_override("pressed", selected)
+
+	var hover := StyleBoxFlat.new()
+	hover.bg_color = ThemeFactory.PANEL_2
+	hover.border_color = Color(accent, 0.35)
+	hover.set_border_width_all(1)
+	hover.set_corner_radius_all(10)
+	hover.content_margin_left = 10
+	hover.content_margin_right = 10
+	hover.content_margin_top = 8
+	hover.content_margin_bottom = 8
+	button.add_theme_stylebox_override("hover", hover)
 
 
 func _build_tabs() -> void:
@@ -419,9 +556,11 @@ func _build_tabs() -> void:
 		b.button_group = _tool_group
 		b.focus_mode = Control.FOCUS_ALL
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(0, 56)
+		b.custom_minimum_size = Vector2(0, 60)
 		b.tooltip_text = String(def.hint)
 		b.pressed.connect(func() -> void: App.set_tool(tool_id))
+		_apply_selected_style(b, def.accent)
+		_bind_hints(b, [["A", "Open %s" % def.label], ["L/R", "Switch"], ["Y", "Run"], ["Start", "Menu"]])
 
 		var inner := MarginContainer.new()
 		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -432,12 +571,14 @@ func _build_tabs() -> void:
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
 		row.add_theme_constant_override("separation", GAP)
 		inner.add_child(row)
-		var accent := UiKit.accent_dot(def.accent, 6)
-		accent.modulate = Color(1, 1, 1, 0.45)
-		row.add_child(accent)
-		_tab_accents[id] = accent
+		var icon := UiKit.tool_icon(id, def.accent, 16)
+		icon.modulate = Color(1, 1, 1, 0.5)
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(icon)
+		_tab_accents[id] = icon
 		var label := Label.new()
 		label.text = String(def.label)
+		label.add_theme_font_size_override("font_size", 15)
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(label)
 		_tab_labels[id] = label
@@ -495,6 +636,7 @@ func _build_statusbar() -> Control:
 	_help_button.tooltip_text = "Command palette (Start / F10)"
 	_help_button.pressed.connect(_toggle_palette)
 	row.add_child(_help_button)
+	_bind_hints(_help_button, [["A", "Open commands"]])
 
 	_fps_label = Label.new()
 	_fps_label.theme_type_variation = "Faint"
@@ -536,12 +678,15 @@ func _build_palette() -> void:
 # --------------------------------------------------------------------------
 
 func _on_tool_changed(id: StringName) -> void:
-	if _content == null:
+	if _view_slot == null:
 		return
-	for child in _content.get_children():
-		_content.remove_child(child)
+	for child in _view_slot.get_children():
+		_view_slot.remove_child(child)
 		child.queue_free()
 	var def: Dictionary = VIEWS.get(id, VIEWS[&"code"])
+	_refresh_tool_header(id)
+	_set_hints(_default_hints())
+
 	var view: Control = null
 	var scene_path := String(def.scene)
 	if ResourceLoader.exists(scene_path):
@@ -551,45 +696,41 @@ func _on_tool_changed(id: StringName) -> void:
 			if inst is Control:
 				view = inst
 	if view == null:
-		view = _placeholder(id, def)
-	_content.add_child(view)
+		view = _workspace(id)
+	_view_slot.add_child(view)
 
 	for tool_id in _rail_buttons:
 		(_rail_buttons[tool_id] as Button).set_pressed_no_signal(tool_id == id)
 		if _rail_accents.has(tool_id):
-			(_rail_accents[tool_id] as ColorRect).modulate = Color(1, 1, 1, 1.0 if tool_id == id else 0.45)
+			(_rail_accents[tool_id] as ColorRect).modulate = Color(1, 1, 1, 1.0 if tool_id == id else 0.35)
+		if _rail_titles.has(tool_id):
+			(_rail_titles[tool_id] as Label).add_theme_color_override(
+				"font_color", ThemeFactory.TEXT if tool_id == id else ThemeFactory.TEXT_DIM)
 	for tool_id in _tab_buttons:
 		(_tab_buttons[tool_id] as Button).set_pressed_no_signal(tool_id == id)
 		if _tab_accents.has(tool_id):
-			(_tab_accents[tool_id] as Control).modulate = Color(1, 1, 1, 1.0 if tool_id == id else 0.45)
+			(_tab_accents[tool_id] as Control).modulate = Color(1, 1, 1, 1.0 if tool_id == id else 0.5)
+		if _tab_labels.has(tool_id):
+			(_tab_labels[tool_id] as Label).add_theme_color_override(
+				"font_color", ThemeFactory.TEXT if tool_id == id else ThemeFactory.TEXT_DIM)
 	_wire_focus()
 
 
-func _placeholder(id: StringName, def: Dictionary) -> Control:
-	var footer := VBoxContainer.new()
-	footer.add_theme_constant_override("separation", 10)
-
-	var path := Label.new()
-	path.text = String(def.scene)
-	path.theme_type_variation = "MonoSmall"
-	footer.add_child(path)
-
-	footer.add_child(UiKit.key_hint_bar([
-		["Start", "Commands"],
-		["L/R", "Switch tool"],
-		["F7", "Mode"],
-	]))
-
-	var state := UiKit.empty_state(
-		"%s module" % String(def.label),
-		"%s plugs into this slot. The shell keeps navigation, hints and layout in place while the tool is built."
-			% String(def.hint),
-		def.accent,
-		footer)
-	var tag := state.find_child("TagLabel", true, false) as Label
-	if tag != null:
-		tag.text = String(def.hint).to_upper()
-	return state
+## Shell-owned workspace used until a tool ships its own view scene. It is a
+## real browser over the project document (list + inspector + hints), never an
+## empty card.
+func _workspace(id: StringName) -> Control:
+	var scaffold: Control = ToolScaffoldScript.new()
+	scaffold.name = "ToolWorkspace"
+	scaffold.hints_changed.connect(_set_hints)
+	scaffold.context_changed.connect(func(text: String) -> void: _tool_context.text = text)
+	scaffold.entry_activated.connect(func(entry: Dictionary) -> void:
+		if _status_msg != null:
+			_status_msg.text = "%s · %s" % [String(entry.get("name", "")), String(entry.get("type", ""))]
+	)
+	var project: ProjectData = App.project if App != null else null
+	scaffold.setup(id, project)
+	return scaffold
 
 
 func _on_mode_changed(mode: StringName) -> void:
@@ -614,7 +755,7 @@ func _on_mode_changed(mode: StringName) -> void:
 		# Deliberately no resolution claim here: Switch 2 handheld is 1080p and
 		# TV output scales up to 4K - the mode is about layout, not pixels.
 		_status_right.text = "HANDHELD" if handheld else "TV"
-	_refresh_hints()
+	_set_hints(_default_hints())
 	_wire_focus()
 
 
@@ -623,7 +764,7 @@ func _on_mode_changed(mode: StringName) -> void:
 func _apply_mode_layout(handheld: bool) -> void:
 	for tool_id in _tab_buttons:
 		var b: Button = _tab_buttons[tool_id]
-		b.custom_minimum_size = Vector2(0, 68 if handheld else 56)
+		b.custom_minimum_size = Vector2(0, 72 if handheld else 60)
 		if _tab_labels.has(tool_id):
 			(_tab_labels[tool_id] as Label).add_theme_font_size_override(
 				"font_size", 17 if handheld else 15)
@@ -637,23 +778,34 @@ func _apply_mode_layout(handheld: bool) -> void:
 		_help_button.custom_minimum_size = Vector2(36 if handheld else 28, 28 if handheld else 22)
 
 
-func _refresh_hints() -> void:
+## Hints shown when nothing more specific is focused.
+func _default_hints() -> Array:
+	var pairs: Array = [["A", "Select"], ["B", "Back"], ["Y", "Run"]]
+	if _tab_panel != null and not _tab_panel.visible:
+		pairs.append(["X", "Tools"])
+		pairs.append(["L/R", "Switch"])
+	pairs.append(["Start", "Menu"])
+	return pairs
+
+
+## Replace the footer legend. Called by focused widgets, the workspace rows and
+## mode changes so the bar always describes what the player can do right now.
+func _set_hints(pairs: Array) -> void:
 	if _hint_slot == null:
 		return
 	for child in _hint_slot.get_children():
 		_hint_slot.remove_child(child)
 		child.queue_free()
-	var pairs: Array = [
-		["A", "Select"],
-		["B", "Back"],
-		["Y", "Run"],
-	]
-	if _tab_panel != null and not _tab_panel.visible:
-		pairs.append(["X", "Tools"])
-		pairs.append(["L/R", "Switch"])
-	pairs.append(["Start", "Menu"])
 	_hint_bar = UiKit.key_hint_bar(pairs)
 	_hint_slot.add_child(_hint_bar)
+
+
+## Make a focusable widget swap the footer legend while it is focused.
+func _bind_hints(control: Control, pairs: Array) -> void:
+	if control == null:
+		return
+	control.focus_entered.connect(func() -> void: _set_hints(pairs))
+	control.focus_exited.connect(func() -> void: _set_hints(_default_hints()))
 
 
 func _on_preview_state(state: Dictionary) -> void:
@@ -774,6 +926,7 @@ func _build_commands() -> Array:
 			"accent": def.accent,
 			"group": "Tools",
 			"keywords": "%s tool" % id,
+			"icon": id,
 			"action": func() -> void: App.set_tool(tool_id),
 		})
 
@@ -904,9 +1057,9 @@ func _wire_focus() -> void:
 
 
 func _content_focus_target() -> Control:
-	if _content == null:
+	if _view_slot == null:
 		return null
-	for child in _content.get_children():
+	for child in _view_slot.get_children():
 		var found := _first_focusable(child)
 		if found != null:
 			return found
@@ -925,12 +1078,12 @@ func _first_focusable(node: Node) -> Control:
 	return null
 
 
-func _focus_active_tool() -> void:
+func _focus_active_tool(force := false) -> void:
 	if not is_inside_tree():
 		return
 	if _palette != null and _palette.is_open():
 		return
-	if get_viewport().gui_get_focus_owner() != null:
+	if not force and get_viewport().gui_get_focus_owner() != null:
 		return
 	var btn: Button = null
 	if _rail_panel != null and _rail_panel.visible:
@@ -965,6 +1118,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if _palette != null and _palette.is_open():
 		return
+	if event.is_action_pressed(&"ui_cancel"):
+		var owner := get_viewport().gui_get_focus_owner()
+		if owner != null and _view_slot != null and _view_slot.is_ancestor_of(owner):
+			# B backs out of the workspace to the tool rail / tabs.
+			_focus_active_tool(true)
+			get_viewport().set_input_as_handled()
+			return
 	if event.is_action_pressed(&"tab_next"):
 		App.cycle_tool(1)
 		get_viewport().set_input_as_handled()
