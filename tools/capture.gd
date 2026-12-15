@@ -17,21 +17,35 @@ func _ready() -> void:
 	if _args.has("tool"):
 		App.set_tool(StringName(_args["tool"]))
 
-	# Fixed-size offscreen viewport so the output is identical on any window.
-	var vp := SubViewport.new()
-	vp.size = SHOT_SIZE
-	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	add_child(vp)
+	var target := SHOT_SIZE
+	if _args.has("size"):
+		var parts := String(_args["size"]).split("x")
+		if parts.size() == 2:
+			target = Vector2i(int(parts[0]), int(parts[1]))
+
+	# Fixed-size render target so the output is identical on any physical window.
+	# Higher resolutions render the same 720p logical layout at a larger scale,
+	# like canvas_items stretch does on a 1080p handheld or 4K TV.
+	var host := SubViewport.new()
+	host.size = target
+	host.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(host)
+
+	var frame := Control.new()
+	frame.size = Vector2(SHOT_SIZE)
+	frame.scale = Vector2(target) / Vector2(SHOT_SIZE)
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	host.add_child(frame)
 
 	var shell: Node = preload("res://scenes/editor_shell.tscn").instantiate()
-	vp.add_child(shell)
+	frame.add_child(shell)
 
 	# Let layout, tweens and rendering settle.
 	for i in 8:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 
-	var img := vp.get_texture().get_image()
+	var img := host.get_texture().get_image()
 	var out: String = String(_args.get("out", "/tmp/opencode/capture.png"))
 	DirAccess.make_dir_recursive_absolute(out.get_base_dir())
 	var err := img.save_png(out)

@@ -1,6 +1,13 @@
 extends Control
-## EZCode editor shell: brand bar, tool rail (TV) or bottom tabs (handheld),
-## content area, status bar, toasts. Views plug in by scene path.
+## EZCode editor shell - the 10-foot console IDE frame every tool lives in.
+##
+## Layout (TV):    top bar / left tool rail + content / status bar / toasts
+## Layout (handheld): top bar / content / bottom tool tabs / status bar / toasts
+##
+## The shell owns navigation (explicit focus neighbors, shoulder-button tool
+## cycling), the command palette overlay and the shared chrome. Views plug in
+## purely by scene path: see [constant VIEWS]. Optional full-screen overlays
+## (preview runner, ...) mount themselves on top via [constant OPTIONAL_OVERLAYS].
 
 const VIEWS := {
 	&"code": {"label": "Code", "hint": "Lua editor", "accent": ThemeFactory.MINT,
@@ -17,33 +24,63 @@ const VIEWS := {
 
 const TOOL_ORDER: Array[StringName] = [&"code", &"graph", &"sprite", &"sound", &"files"]
 
+## Preloaded so the shell works even before the editor refreshes the global
+## class cache (headless test runs, fresh checkouts).
+const UiKit := preload("res://src/ui/ui_kit.gd")
+const CommandPaletteScript := preload("res://src/ui/command_palette.gd")
+
+## Optional full-screen overlays owned by other pieces (e.g. the preview runner).
+## They connect to App signals themselves; the shell only mounts them.
+const OPTIONAL_OVERLAYS := [
+	"res://src/preview/preview_overlay.tscn",
+]
+
+const RAIL_WIDTH := 208
+const GAP := 8
+
+var _root: VBoxContainer
 var _content: MarginContainer
-var _rail: VBoxContainer
 var _rail_panel: PanelContainer
+var _rail: VBoxContainer
+var _rail_menu: Button
+var _rail_footer: Label
 var _tab_panel: PanelContainer
 var _tabs: HBoxContainer
+var _logo: Control
 var _brand_box: VBoxContainer
 var _brand_title: Label
 var _project_label: Label
+var _save_chip: PanelContainer
+var _save_label: Label
 var _mode_group: ButtonGroup
 var _tool_group: ButtonGroup
 var _mode_tv: Button
 var _mode_handheld: Button
+var _menu_button: Button
 var _run_button: Button
-var _save_label: Label
-var _status_left: Label
+var _help_button: Button
 var _status_right: Label
+var _status_msg: Label
+var _status_seq := 0
+var _hint_slot: HBoxContainer
+var _hint_bar: Control
 var _fps_label: Label
 var _lua_label: Label
+var _toast_margin: MarginContainer
 var _toast_box: VBoxContainer
-var _rail_footer: Label
+var _palette: Control
+var _last_focus: Control
 var _rail_buttons := {}
+var _rail_accents := {}
 var _tab_buttons := {}
+var _tab_accents := {}
+var _tab_labels := {}
 
 
 func _ready() -> void:
 	theme = App.theme
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ensure_actions()
 	_build()
 	App.tool_changed.connect(_on_tool_changed)
 	App.mode_changed.connect(_on_mode_changed)
@@ -51,19 +88,22 @@ func _ready() -> void:
 	App.project_changed.connect(_refresh_project_labels)
 	App.project_saved.connect(func(_p: String) -> void: _refresh_save_label())
 	App.preview_state_changed.connect(_on_preview_state)
-	App.status_changed.connect(func(s: String) -> void: _status_left.text = s)
+	App.status_changed.connect(_on_status)
 	_refresh_project_labels()
 	_refresh_save_label()
 	_on_tool_changed(App.active_tool)
 	_on_mode_changed(App.mode)
 	_mount_overlays()
+	# Capture hook: `--extra=palette` photographs the command palette.
+	if String(App.debug_flags.get("extra", "")) == "palette":
+		_open_palette.call_deferred()
+	if is_inside_tree():
+		_focus_active_tool.call_deferred()
 
 
-## Optional full-screen overlays owned by other pieces (e.g. the preview runner).
-## They connect to App signals themselves; the shell only mounts them.
-const OPTIONAL_OVERLAYS := [
-	"res://src/preview/preview_overlay.tscn",
-]
+func _process(_delta: float) -> void:
+	if _fps_label != null:
+		_fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 
 
 func _mount_overlays() -> void:
@@ -78,56 +118,77 @@ func _mount_overlays() -> void:
 				(inst as CanvasItem).z_index = 50
 
 
-func _process(_delta: float) -> void:
-	if _fps_label != null:
-		_fps_label.text = "%d FPS" % Engine.get_frames_per_second()
-
-
 # --------------------------------------------------------------------------
 # Construction
 # --------------------------------------------------------------------------
 
 func _build() -> void:
-	var root := VBoxContainer.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.add_theme_constant_override("separation", 0)
-	add_child(root)
+	add_child(_build_backdrop())
 
-	root.add_child(_build_topbar())
+	_root = VBoxContainer.new()
+	_root.name = "ShellRoot"
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.add_theme_constant_override("separation", 0)
+	add_child(_root)
+
+	_root.add_child(_build_topbar())
 
 	var mid := HBoxContainer.new()
+	mid.name = "Middle"
 	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	mid.add_theme_constant_override("separation", 0)
-	root.add_child(mid)
+	_root.add_child(mid)
 
 	_rail_panel = PanelContainer.new()
+	_rail_panel.name = "RailPanel"
 	_rail_panel.theme_type_variation = "RailPanel"
-	_rail_panel.custom_minimum_size = Vector2(196, 0)
+	_rail_panel.custom_minimum_size = Vector2(RAIL_WIDTH, 0)
 	mid.add_child(_rail_panel)
 	_build_rail()
 
 	_content = MarginContainer.new()
+	_content.name = "Content"
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_content.add_theme_constant_override("margin_left", 20)
-	_content.add_theme_constant_override("margin_right", 20)
-	_content.add_theme_constant_override("margin_top", 16)
-	_content.add_theme_constant_override("margin_bottom", 16)
 	mid.add_child(_content)
 
 	_tab_panel = PanelContainer.new()
+	_tab_panel.name = "TabPanel"
 	_tab_panel.theme_type_variation = "BottomTabs"
 	_tab_panel.visible = false
-	root.add_child(_tab_panel)
+	_root.add_child(_tab_panel)
 	_build_tabs()
 
-	root.add_child(_build_statusbar())
+	_root.add_child(_build_statusbar())
 	_build_toasts()
+	_build_palette()
+
+
+## Subtle vertical gradient behind the chrome so the content region has depth.
+func _build_backdrop() -> Control:
+	var rect := TextureRect.new()
+	rect.name = "Backdrop"
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rect.stretch_mode = TextureRect.STRETCH_SCALE
+	var gradient := Gradient.new()
+	gradient.set_color(0, ThemeFactory.BG)
+	gradient.set_color(1, ThemeFactory.BG_DEEP)
+	var tex := GradientTexture2D.new()
+	tex.gradient = gradient
+	tex.width = 64
+	tex.height = 720
+	tex.fill_from = Vector2(0.5, 0.0)
+	tex.fill_to = Vector2(0.5, 1.0)
+	rect.texture = tex
+	return rect
 
 
 func _build_topbar() -> Control:
 	var bar := PanelContainer.new()
+	bar.name = "TopBar"
 	bar.theme_type_variation = "Toolbar"
+
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 16)
 	margin.add_theme_constant_override("margin_right", 16)
@@ -136,22 +197,23 @@ func _build_topbar() -> Control:
 	bar.add_child(margin)
 
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
+	row.add_theme_constant_override("separation", GAP + 4)
 	margin.add_child(row)
 
 	# Brand -------------------------------------------------------------------
-	var logo := PanelContainer.new()
-	logo.theme_type_variation = "Logo"
-	logo.custom_minimum_size = Vector2(34, 34)
-	logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_logo = PanelContainer.new()
+	_logo.name = "BrandLogo"
+	_logo.theme_type_variation = "Logo"
+	_logo.custom_minimum_size = Vector2(34, 34)
+	_logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var logo_label := Label.new()
 	logo_label.text = "EZ"
 	logo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	logo_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	logo_label.add_theme_color_override("font_color", ThemeFactory.INK)
-	logo_label.add_theme_font_size_override("font_size", 15)
-	logo.add_child(logo_label)
-	row.add_child(logo)
+	logo_label.add_theme_font_size_override("font_size", 14)
+	_logo.add_child(logo_label)
+	row.add_child(_logo)
 
 	_brand_box = VBoxContainer.new()
 	_brand_box.add_theme_constant_override("separation", -2)
@@ -170,13 +232,19 @@ func _build_topbar() -> Control:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
 
+	# Save state --------------------------------------------------------------
+	_save_chip = PanelContainer.new()
+	_save_chip.theme_type_variation = "Chip"
+	_save_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_save_label = Label.new()
 	_save_label.theme_type_variation = "Faint"
-	_save_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(_save_label)
+	_save_label.add_theme_font_size_override("font_size", 12)
+	_save_chip.add_child(_save_label)
+	row.add_child(_save_chip)
 
-	# Mode segmented ------------------------------------------------------------
+	# Mode segmented ----------------------------------------------------------
 	var seg := PanelContainer.new()
+	seg.name = "ModeSwitch"
 	seg.theme_type_variation = "Segmented"
 	seg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var seg_row := HBoxContainer.new()
@@ -194,15 +262,26 @@ func _build_topbar() -> Control:
 	seg_row.add_child(_mode_handheld)
 	row.add_child(seg)
 
-	# Run -------------------------------------------------------------------------
+	# Menu (command palette) ----------------------------------------------------
+	_menu_button = Button.new()
+	_menu_button.name = "MenuButton"
+	_menu_button.theme_type_variation = "GhostButton"
+	_menu_button.text = "Menu"
+	_menu_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_menu_button.tooltip_text = "Command palette (Start / F10)"
+	_menu_button.pressed.connect(_toggle_palette)
+	row.add_child(_menu_button)
+
+	# Run -----------------------------------------------------------------------
 	_run_button = Button.new()
+	_run_button.name = "RunButton"
 	_run_button.theme_type_variation = "PrimaryButton"
 	_run_button.text = "Run"
 	_run_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_run_button.custom_minimum_size = Vector2(96, 0)
+	_run_button.custom_minimum_size = Vector2(104, 0)
+	_run_button.tooltip_text = "Run the project (Y / F5)"
 	_run_button.pressed.connect(_on_run_pressed)
 	row.add_child(_run_button)
-
 	return bar
 
 
@@ -213,6 +292,7 @@ func _mode_button(text: String, pressed: bool) -> Button:
 	b.toggle_mode = true
 	b.button_pressed = pressed
 	b.focus_mode = Control.FOCUS_ALL
+	b.custom_minimum_size = Vector2(44 if text == "TV" else 86, 28)
 	return b
 
 
@@ -225,13 +305,11 @@ func _build_rail() -> void:
 	_rail_panel.add_child(margin)
 
 	_rail = VBoxContainer.new()
+	_rail.name = "ToolRail"
 	_rail.add_theme_constant_override("separation", 6)
 	margin.add_child(_rail)
 
-	var header := Label.new()
-	header.text = "TOOLS"
-	header.theme_type_variation = "Badge"
-	_rail.add_child(header)
+	_rail.add_child(UiKit.section_header("Tools"))
 
 	_tool_group = ButtonGroup.new()
 	for id in TOOL_ORDER:
@@ -243,6 +321,15 @@ func _build_rail() -> void:
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_rail.add_child(spacer)
 
+	_rail_menu = Button.new()
+	_rail_menu.name = "RailMenu"
+	_rail_menu.theme_type_variation = "GhostButton"
+	_rail_menu.text = "Commands"
+	_rail_menu.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_rail_menu.tooltip_text = "Command palette (Start / F10)"
+	_rail_menu.pressed.connect(_toggle_palette)
+	_rail.add_child(_rail_menu)
+
 	_rail_footer = Label.new()
 	_rail_footer.text = "Godot 4.7 · Lua 5.4"
 	_rail_footer.theme_type_variation = "Faint"
@@ -252,14 +339,16 @@ func _build_rail() -> void:
 
 func _rail_item(id: StringName) -> Button:
 	var def: Dictionary = VIEWS[id]
+	var tool_id: StringName = id
 	var b := Button.new()
+	b.name = "Rail_%s" % id
 	b.theme_type_variation = "RailButton"
 	b.toggle_mode = true
 	b.button_group = _tool_group
 	b.focus_mode = Control.FOCUS_ALL
-	b.custom_minimum_size = Vector2(0, 52)
+	b.custom_minimum_size = Vector2(0, 54)
 	b.tooltip_text = String(def.hint)
-	b.pressed.connect(func() -> void: App.set_tool(id))
+	b.pressed.connect(func() -> void: App.set_tool(tool_id))
 
 	var margin := MarginContainer.new()
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -267,25 +356,32 @@ func _rail_item(id: StringName) -> Button:
 	margin.add_theme_constant_override("margin_left", 12)
 	margin.add_theme_constant_override("margin_right", 8)
 	b.add_child(margin)
+
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 10)
 	margin.add_child(row)
+
 	var accent := ColorRect.new()
 	accent.color = def.accent
-	accent.custom_minimum_size = Vector2(4, 0)
+	accent.modulate = Color(1, 1, 1, 0.45)
+	accent.custom_minimum_size = Vector2(3, 0)
 	accent.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(accent)
+	_rail_accents[id] = accent
+
 	var v := VBoxContainer.new()
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	v.add_theme_constant_override("separation", -2)
 	row.add_child(v)
+
 	var title := Label.new()
 	title.text = String(def.label)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(title)
+
 	var hint := Label.new()
 	hint.text = String(def.hint)
 	hint.theme_type_variation = "Faint"
@@ -303,43 +399,74 @@ func _build_tabs() -> void:
 	_tab_panel.add_child(margin)
 
 	_tabs = HBoxContainer.new()
+	_tabs.name = "ToolTabs"
 	_tabs.add_theme_constant_override("separation", 6)
 	margin.add_child(_tabs)
 
 	for id in TOOL_ORDER:
 		var def: Dictionary = VIEWS[id]
+		var tool_id: StringName = id
 		var b := Button.new()
+		b.name = "Tab_%s" % id
 		b.theme_type_variation = "TabButton"
 		b.toggle_mode = true
 		b.button_group = _tool_group
-		b.text = String(def.label)
+		b.focus_mode = Control.FOCUS_ALL
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(0, 52)
-		b.pressed.connect(func() -> void: App.set_tool(id))
+		b.custom_minimum_size = Vector2(0, 56)
+		b.tooltip_text = String(def.hint)
+		b.pressed.connect(func() -> void: App.set_tool(tool_id))
+
+		var inner := MarginContainer.new()
+		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inner.set_anchors_preset(Control.PRESET_FULL_RECT)
+		b.add_child(inner)
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", GAP)
+		inner.add_child(row)
+		var accent := UiKit.accent_dot(def.accent, 6)
+		accent.modulate = Color(1, 1, 1, 0.45)
+		row.add_child(accent)
+		_tab_accents[id] = accent
+		var label := Label.new()
+		label.text = String(def.label)
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(label)
+		_tab_labels[id] = label
+
 		_tabs.add_child(b)
 		_tab_buttons[id] = b
 
 
 func _build_statusbar() -> Control:
 	var bar := PanelContainer.new()
+	bar.name = "StatusBar"
 	bar.theme_type_variation = "StatusBar"
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 14)
 	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 3)
+	margin.add_theme_constant_override("margin_bottom", 3)
 	bar.add_child(margin)
 
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
+	row.add_theme_constant_override("separation", 12)
 	margin.add_child(row)
 
-	_status_left = Label.new()
-	_status_left.theme_type_variation = "Faint"
-	_status_left.text = "A Select · B Back · Y Run · X Tools · L/R Tabs · Tab Mode"
-	row.add_child(_status_left)
+	_hint_slot = HBoxContainer.new()
+	_hint_slot.name = "HintSlot"
+	_hint_slot.add_theme_constant_override("separation", 0)
+	row.add_child(_hint_slot)
 
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(spacer)
+	_status_msg = Label.new()
+	_status_msg.name = "StatusMessage"
+	_status_msg.theme_type_variation = "Dim"
+	_status_msg.add_theme_font_size_override("font_size", 13)
+	_status_msg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status_msg.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	row.add_child(_status_msg)
 
 	_status_right = Label.new()
 	_status_right.theme_type_variation = "Faint"
@@ -347,29 +474,41 @@ func _build_statusbar() -> Control:
 
 	_lua_label = Label.new()
 	_lua_label.theme_type_variation = "Faint"
-	_lua_label.text = "Lua ready" if App.lua != null and App.lua.is_available() else "Lua offline"
+	_lua_label.text = "● Lua ready" if App.lua != null and App.lua.is_available() else "● Lua offline"
 	if App.lua == null or not App.lua.is_available():
 		_lua_label.add_theme_color_override("font_color", ThemeFactory.AMBER)
+	else:
+		_lua_label.add_theme_color_override("font_color", ThemeFactory.MINT)
 	row.add_child(_lua_label)
+
+	_help_button = Button.new()
+	_help_button.name = "HelpButton"
+	_help_button.theme_type_variation = "GhostButton"
+	_help_button.text = "?"
+	_help_button.custom_minimum_size = Vector2(28, 22)
+	_help_button.tooltip_text = "Command palette (Start / F10)"
+	_help_button.pressed.connect(_toggle_palette)
+	row.add_child(_help_button)
 
 	_fps_label = Label.new()
 	_fps_label.theme_type_variation = "Faint"
-	_fps_label.custom_minimum_size = Vector2(64, 0)
+	_fps_label.custom_minimum_size = Vector2(56, 0)
 	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(_fps_label)
 	return bar
 
 
 func _build_toasts() -> void:
-	var layer := MarginContainer.new()
-	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_theme_constant_override("margin_bottom", 54)
-	add_child(layer)
+	_toast_margin = MarginContainer.new()
+	_toast_margin.name = "ToastLayer"
+	_toast_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_toast_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast_margin.add_theme_constant_override("margin_bottom", 52)
+	add_child(_toast_margin)
 
 	var center := CenterContainer.new()
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(center)
+	_toast_margin.add_child(center)
 
 	_toast_box = VBoxContainer.new()
 	_toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -377,12 +516,24 @@ func _build_toasts() -> void:
 	center.add_child(_toast_box)
 
 
+func _build_palette() -> void:
+	_palette = CommandPaletteScript.new()
+	_palette.name = "CommandPalette"
+	_palette.z_index = 100
+	_palette.visible = false
+	_palette.closed.connect(_on_palette_closed)
+	add_child(_palette)
+
+
 # --------------------------------------------------------------------------
 # State
 # --------------------------------------------------------------------------
 
 func _on_tool_changed(id: StringName) -> void:
+	if _content == null:
+		return
 	for child in _content.get_children():
+		_content.remove_child(child)
 		child.queue_free()
 	var def: Dictionary = VIEWS.get(id, VIEWS[&"code"])
 	var view: Control = null
@@ -399,49 +550,44 @@ func _on_tool_changed(id: StringName) -> void:
 
 	for tool_id in _rail_buttons:
 		(_rail_buttons[tool_id] as Button).set_pressed_no_signal(tool_id == id)
+		if _rail_accents.has(tool_id):
+			(_rail_accents[tool_id] as ColorRect).modulate = Color(1, 1, 1, 1.0 if tool_id == id else 0.45)
 	for tool_id in _tab_buttons:
 		(_tab_buttons[tool_id] as Button).set_pressed_no_signal(tool_id == id)
+		if _tab_accents.has(tool_id):
+			(_tab_accents[tool_id] as Control).modulate = Color(1, 1, 1, 1.0 if tool_id == id else 0.45)
+	_wire_focus()
 
 
 func _placeholder(id: StringName, def: Dictionary) -> Control:
-	var center := CenterContainer.new()
-	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var card := PanelContainer.new()
-	card.theme_type_variation = "Card"
-	card.custom_minimum_size = Vector2(560, 0)
-	center.add_child(card)
-
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
-	card.add_child(v)
-
-	var tag := Label.new()
-	tag.text = String(def.hint).to_upper()
-	tag.add_theme_color_override("font_color", def.accent)
-	tag.add_theme_font_size_override("font_size", 13)
-	v.add_child(tag)
-
-	var title := Label.new()
-	title.text = "%s module" % def.label
-	title.theme_type_variation = "H1"
-	v.add_child(title)
-
-	var body := Label.new()
-	body.text = "This piece is being built. It will plug in here without touching the shell."
-	body.theme_type_variation = "Dim"
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(body)
+	var footer := VBoxContainer.new()
+	footer.add_theme_constant_override("separation", 10)
 
 	var path := Label.new()
 	path.text = String(def.scene)
 	path.theme_type_variation = "MonoSmall"
-	v.add_child(path)
-	return center
+	footer.add_child(path)
+
+	footer.add_child(UiKit.key_hint_bar([
+		["Start", "Commands"],
+		["L/R", "Switch tool"],
+		["F7", "Mode"],
+	]))
+
+	var state := UiKit.empty_state(
+		"%s module" % String(def.label),
+		"%s plugs into this slot. The shell keeps navigation, hints and layout in place while the tool is built."
+			% String(def.hint),
+		def.accent,
+		footer)
+	var tag := state.find_child("TagLabel", true, false) as Label
+	if tag != null:
+		tag.text = String(def.hint).to_upper()
+	return state
 
 
 func _on_mode_changed(mode: StringName) -> void:
-	var handheld := mode == App.MODE_HANDHELD
+	var handheld := mode == &"handheld"
 	if _rail_panel != null:
 		_rail_panel.visible = not handheld
 	if _tab_panel != null:
@@ -451,11 +597,55 @@ func _on_mode_changed(mode: StringName) -> void:
 	if _mode_handheld != null:
 		_mode_handheld.set_pressed_no_signal(handheld)
 	if _content != null:
-		var m := 26 if handheld else 20
-		_content.add_theme_constant_override("margin_left", m)
-		_content.add_theme_constant_override("margin_right", m)
-		_content.add_theme_constant_override("margin_top", 20 if handheld else 16)
-	_status_right.text = "HANDHELD · 720p" if handheld else "TV · 1080p upscale"
+		_content.add_theme_constant_override("margin_left", 16 if handheld else 24)
+		_content.add_theme_constant_override("margin_right", 16 if handheld else 24)
+		_content.add_theme_constant_override("margin_top", 12 if handheld else 16)
+		_content.add_theme_constant_override("margin_bottom", 12 if handheld else 16)
+	if _toast_margin != null:
+		_toast_margin.add_theme_constant_override("margin_bottom", 96 if handheld else 52)
+	_apply_mode_layout(handheld)
+	if _status_right != null:
+		_status_right.text = "HANDHELD" if handheld else "TV"
+	_refresh_hints()
+	_wire_focus()
+
+
+## Handheld enlarges the touch-y targets (tabs, mode switch, help); TV keeps
+## the denser 10-foot sizing.
+func _apply_mode_layout(handheld: bool) -> void:
+	for tool_id in _tab_buttons:
+		var b: Button = _tab_buttons[tool_id]
+		b.custom_minimum_size = Vector2(0, 68 if handheld else 56)
+		if _tab_labels.has(tool_id):
+			(_tab_labels[tool_id] as Label).add_theme_font_size_override(
+				"font_size", 17 if handheld else 15)
+	if _mode_tv != null:
+		_mode_tv.custom_minimum_size = Vector2(48 if handheld else 44, 34 if handheld else 28)
+	if _mode_handheld != null:
+		_mode_handheld.custom_minimum_size = Vector2(100 if handheld else 86, 34 if handheld else 28)
+	if _menu_button != null:
+		_menu_button.custom_minimum_size = Vector2(0, 34 if handheld else 0)
+	if _help_button != null:
+		_help_button.custom_minimum_size = Vector2(36 if handheld else 28, 28 if handheld else 22)
+
+
+func _refresh_hints() -> void:
+	if _hint_slot == null:
+		return
+	for child in _hint_slot.get_children():
+		_hint_slot.remove_child(child)
+		child.queue_free()
+	var pairs: Array = [
+		["A", "Select"],
+		["B", "Back"],
+		["Y", "Run"],
+	]
+	if _tab_panel != null and not _tab_panel.visible:
+		pairs.append(["X", "Tools"])
+		pairs.append(["L/R", "Switch"])
+	pairs.append(["Start", "Menu"])
+	_hint_bar = UiKit.key_hint_bar(pairs)
+	_hint_slot.add_child(_hint_bar)
 
 
 func _on_preview_state(state: Dictionary) -> void:
@@ -473,26 +663,43 @@ func _on_run_pressed() -> void:
 		App.request_run()
 
 
+func _on_status(text: String) -> void:
+	if _status_msg == null:
+		return
+	_status_seq += 1
+	var seq := _status_seq
+	_status_msg.text = text
+	var tw := create_tween()
+	tw.tween_interval(5.0)
+	tw.tween_callback(func() -> void:
+		if seq == _status_seq:
+			_status_msg.text = ""
+	)
+
+
 func _refresh_project_labels() -> void:
 	if App.project == null:
 		return
-	if not App.debug_flags.get("blind", false):
-		_project_label.text = App.project.project_name
-		_brand_title.text = "EZCode"
-	elif _rail_footer != null:
-		# Blind judging: no product-identifying chrome.
-		_rail_footer.visible = false
-		_project_label.visible = false
+	var blind := bool(App.debug_flags.get("blind", false))
+	_project_label.text = App.project.project_name
+	# Blind judging strips product-identifying chrome but keeps real content.
+	_logo.visible = not blind
+	_brand_title.visible = not blind
+	_brand_box.visible = true
+	# Without the wordmark the project name carries the header on its own.
+	_project_label.theme_type_variation = "Title" if blind else "Faint"
+	if _rail_footer != null:
+		_rail_footer.visible = not blind
 
 
 func _refresh_save_label() -> void:
 	if _save_label == null:
 		return
 	if App.current_path == "":
-		_save_label.text = "● unsaved"
+		_save_label.text = "● Unsaved"
 		_save_label.add_theme_color_override("font_color", ThemeFactory.TEXT_FAINT)
 	else:
-		_save_label.text = "● saved"
+		_save_label.text = "● Saved"
 		_save_label.add_theme_color_override("font_color", ThemeFactory.MINT)
 
 
@@ -502,10 +709,15 @@ func _toast(text: String) -> void:
 	var p := PanelContainer.new()
 	p.theme_type_variation = "Toast"
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var l := Label.new()
-	l.text = text
-	l.theme_type_variation = "Dim"
-	p.add_child(l)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 8)
+	p.add_child(row)
+	row.add_child(UiKit.accent_dot(ThemeFactory.MINT, 6))
+	var label := Label.new()
+	label.text = text
+	label.theme_type_variation = "Dim"
+	row.add_child(label)
 	_toast_box.add_child(p)
 	p.modulate.a = 0.0
 	var tw := create_tween()
@@ -516,10 +728,235 @@ func _toast(text: String) -> void:
 
 
 # --------------------------------------------------------------------------
-# Global controller/keyboard shortcuts
+# Command palette
 # --------------------------------------------------------------------------
 
+func _toggle_palette() -> void:
+	if _palette == null:
+		return
+	if _palette.is_open():
+		_palette.close()
+	else:
+		_open_palette()
+
+
+func _open_palette() -> void:
+	if is_inside_tree():
+		_last_focus = get_viewport().gui_get_focus_owner()
+	_palette.setup(_build_commands())
+	_palette.open()
+
+
+func _on_palette_closed() -> void:
+	if is_instance_valid(_last_focus) and _last_focus.is_inside_tree():
+		_last_focus.grab_focus()
+	_last_focus = null
+
+
+func _build_commands() -> Array:
+	var out: Array = []
+	for id in TOOL_ORDER:
+		var tool_id: StringName = id
+		var def: Dictionary = VIEWS[id]
+		out.append({
+			"id": "tool_%s" % id,
+			"label": "Open %s" % def.label,
+			"hint": def.hint,
+			"shortcut": "",
+			"accent": def.accent,
+			"group": "Tools",
+			"keywords": "%s tool" % id,
+			"action": func() -> void: App.set_tool(tool_id),
+		})
+
+	var handheld := App.mode == App.MODE_HANDHELD
+	out.append({
+		"id": "mode",
+		"label": "Switch to %s mode" % ("TV" if handheld else "Handheld"),
+		"hint": "Change the shell layout",
+		"shortcut": "F7",
+		"accent": ThemeFactory.CYAN,
+		"group": "View",
+		"keywords": "layout mode tv handheld",
+		"action": func() -> void: App.toggle_mode(),
+	})
+
+	if App.running:
+		out.append({
+			"id": "stop",
+			"label": "Stop preview",
+			"hint": "Halt the running project",
+			"shortcut": "F6",
+			"accent": ThemeFactory.RED,
+			"group": "Run",
+			"keywords": "stop halt game",
+			"action": func() -> void: App.request_stop(),
+		})
+	else:
+		out.append({
+			"id": "run",
+			"label": "Run project",
+			"hint": "Launch the preview",
+			"shortcut": "F5",
+			"accent": ThemeFactory.MINT,
+			"group": "Run",
+			"keywords": "run play launch game",
+			"action": func() -> void: App.request_run(),
+		})
+
+	out.append({
+		"id": "save",
+		"label": "Save project",
+		"hint": "Write to the SD card",
+		"shortcut": "Ctrl+S",
+		"accent": ThemeFactory.AMBER,
+		"group": "Project",
+		"keywords": "save write disk store",
+		"action": func() -> void: App.save_now(),
+	})
+	out.append({
+		"id": "new",
+		"label": "New project",
+		"hint": "Start again from the demo template",
+		"shortcut": "",
+		"accent": ThemeFactory.PINK,
+		"group": "Project",
+		"keywords": "new reset create",
+		"action": func() -> void: App.new_project(),
+	})
+	return out
+
+
+# --------------------------------------------------------------------------
+# Focus graph
+# --------------------------------------------------------------------------
+
+## Explicit focus neighbors for every shell region, rebuilt whenever the mode
+## or the mounted view changes. Also installs a next/previous ring so Tab and
+## D-pad wrap predictably.
+func _wire_focus() -> void:
+	if not is_inside_tree():
+		return
+	var ring: Array[Control] = []
+	var top: Array[Control] = []
+	for c in [_mode_tv, _mode_handheld, _menu_button, _run_button]:
+		if c != null and c.visible:
+			top.append(c)
+
+	var tools: Array[Control] = []
+	if _rail_panel != null and _rail_panel.visible:
+		for id in TOOL_ORDER:
+			tools.append(_rail_buttons[id])
+		if _rail_menu != null and _rail_menu.visible:
+			tools.append(_rail_menu)
+	elif _tab_panel != null and _tab_panel.visible:
+		for id in TOOL_ORDER:
+			tools.append(_tab_buttons[id])
+
+	var content := _content_focus_target()
+	var help: Control = _help_button if _help_button != null and _help_button.visible else null
+
+	ring.append_array(top)
+	ring.append_array(tools)
+	if content != null:
+		ring.append(content)
+	if help != null:
+		ring.append(help)
+
+	# Directional wiring ---------------------------------------------------
+	for i in top.size():
+		var c := top[i]
+		c.focus_neighbor_left = c.get_path_to(top[(i - 1 + top.size()) % top.size()])
+		c.focus_neighbor_right = c.get_path_to(top[(i + 1) % top.size()])
+		c.focus_neighbor_top = c.get_path_to(ring[ring.size() - 1])
+		c.focus_neighbor_bottom = c.get_path_to(tools[0] if not tools.is_empty() else ring[0])
+
+	for i in tools.size():
+		var t := tools[i]
+		t.focus_neighbor_top = t.get_path_to(tools[i - 1] if i > 0 else top[top.size() - 1])
+		t.focus_neighbor_bottom = t.get_path_to(tools[i + 1] if i < tools.size() - 1 else (help if help != null else ring[0]))
+		t.focus_neighbor_right = t.get_path_to(content if content != null else ring[0])
+		t.focus_neighbor_left = t.get_path_to(top[0] if not top.is_empty() else ring[0])
+	if content != null:
+		var selected: Control = _rail_buttons[App.active_tool] if _rail_panel != null and _rail_panel.visible else _tab_buttons[App.active_tool]
+		content.focus_neighbor_left = content.get_path_to(selected)
+		content.focus_neighbor_top = content.get_path_to(top[top.size() - 1] if not top.is_empty() else ring[0])
+		content.focus_neighbor_bottom = content.get_path_to(help if help != null else ring[0])
+		content.focus_neighbor_right = content.get_path_to(help if help != null else ring[0])
+	if help != null:
+		help.focus_neighbor_top = help.get_path_to(content if content != null else (tools[tools.size() - 1] if not tools.is_empty() else ring[0]))
+		help.focus_neighbor_left = help.get_path_to(ring[0])
+		help.focus_neighbor_right = help.get_path_to(ring[0])
+		help.focus_neighbor_bottom = help.get_path_to(ring[0])
+
+	for i in ring.size():
+		var c := ring[i]
+		c.focus_next = c.get_path_to(ring[(i + 1) % ring.size()])
+		c.focus_previous = c.get_path_to(ring[(i - 1 + ring.size()) % ring.size()])
+
+
+func _content_focus_target() -> Control:
+	if _content == null:
+		return null
+	for child in _content.get_children():
+		var found := _first_focusable(child)
+		if found != null:
+			return found
+	return null
+
+
+func _first_focusable(node: Node) -> Control:
+	if node is Control:
+		var c := node as Control
+		if c.focus_mode != Control.FOCUS_NONE and c.visible and not c.is_queued_for_deletion():
+			return c
+	for child in node.get_children():
+		var found := _first_focusable(child)
+		if found != null:
+			return found
+	return null
+
+
+func _focus_active_tool() -> void:
+	if not is_inside_tree():
+		return
+	if _palette != null and _palette.is_open():
+		return
+	if get_viewport().gui_get_focus_owner() != null:
+		return
+	var btn: Button = null
+	if _rail_panel != null and _rail_panel.visible:
+		btn = _rail_buttons.get(App.active_tool)
+	elif _tab_panel != null:
+		btn = _tab_buttons.get(App.active_tool)
+	if btn != null:
+		btn.grab_focus()
+
+
+# --------------------------------------------------------------------------
+# Input map + global shortcuts
+# --------------------------------------------------------------------------
+
+## The palette action is shell-owned; core's input map does not define it.
+func _ensure_actions() -> void:
+	if InputMap.has_action(&"palette_open"):
+		return
+	InputMap.add_action(&"palette_open")
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_F10
+	InputMap.action_add_event(&"palette_open", key)
+	var start := InputEventJoypadButton.new()
+	start.button_index = JOY_BUTTON_START
+	InputMap.action_add_event(&"palette_open", start)
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"palette_open"):
+		_toggle_palette()
+		get_viewport().set_input_as_handled()
+		return
+	if _palette != null and _palette.is_open():
+		return
 	if event.is_action_pressed(&"tab_next"):
 		App.cycle_tool(1)
 		get_viewport().set_input_as_handled()

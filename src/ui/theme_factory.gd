@@ -62,12 +62,17 @@ static func _box(bg: Color, radius := 10, border := Color.TRANSPARENT, border_w 
 	return s
 
 
+## Focus ring shared by every focusable widget: a thick accent outline that
+## expands past the control plus a soft glow so the focused element is obvious
+## from across the room on a TV.
 static func _focus_box(color: Color) -> StyleBoxFlat:
-	var s := _box(Color(0, 0, 0, 0), 10, color, 2, 0, 0)
-	s.expand_margin_left = 1
-	s.expand_margin_right = 1
-	s.expand_margin_top = 1
-	s.expand_margin_bottom = 1
+	var s := _box(Color(0, 0, 0, 0), 10, color, 3, 0, 0)
+	s.expand_margin_left = 2
+	s.expand_margin_right = 2
+	s.expand_margin_top = 2
+	s.expand_margin_bottom = 2
+	s.shadow_color = Color(color, 0.30)
+	s.shadow_size = 7
 	return s
 
 
@@ -119,6 +124,18 @@ static func _style_labels(t: Theme) -> void:
 	t.set_font_size("font_size", "MonoSmall", 13)
 	t.set_color("font_color", "MonoSmall", TEXT_DIM)
 
+	# All-caps group heading used by rails, palettes and tool sidebars.
+	t.set_type_variation("SectionLabel", "Label")
+	t.set_font_size("font_size", "SectionLabel", 11)
+	t.set_color("font_color", "SectionLabel", TEXT_FAINT)
+
+	# Text drawn on a keycap chip (A / B / F10 / L/R ...).
+	t.set_type_variation("KeycapLabel", "Label")
+	if mono != null:
+		t.set_font("font", "KeycapLabel", mono)
+	t.set_font_size("font_size", "KeycapLabel", 11)
+	t.set_color("font_color", "KeycapLabel", TEXT_DIM)
+
 
 # --------------------------------------------------------------------------
 # Buttons
@@ -142,7 +159,7 @@ static func _style_buttons(t: Theme) -> void:
 	t.set_stylebox("normal", "PrimaryButton", _box(MINT, 10, MINT, 1, 18, 9))
 	t.set_stylebox("hover", "PrimaryButton", _box(MINT.lightened(0.14), 10, MINT.lightened(0.14), 1, 18, 9))
 	t.set_stylebox("pressed", "PrimaryButton", _box(MINT.darkened(0.18), 10, MINT.darkened(0.18), 1, 18, 9))
-	t.set_stylebox("focus", "PrimaryButton", _focus_box(CYAN))
+	t.set_stylebox("focus", "PrimaryButton", _focus_box(Color.WHITE))
 	t.set_color("font_color", "PrimaryButton", INK)
 	t.set_color("font_hover_color", "PrimaryButton", INK)
 	t.set_color("font_pressed_color", "PrimaryButton", INK)
@@ -152,7 +169,7 @@ static func _style_buttons(t: Theme) -> void:
 	t.set_type_variation("RailButton", "Button")
 	t.set_stylebox("normal", "RailButton", _box(Color(0, 0, 0, 0), 10, Color(0, 0, 0, 0), 0, 10, 8))
 	t.set_stylebox("hover", "RailButton", _box(PANEL_2, 10, LINE_SOFT, 1, 10, 8))
-	t.set_stylebox("pressed", "RailButton", _box(PANEL_3, 10, MINT, 1, 10, 8))
+	t.set_stylebox("pressed", "RailButton", _box(PANEL_2, 10, Color(MINT, 0.8), 1, 10, 8))
 	t.set_stylebox("focus", "RailButton", _focus_box(CYAN))
 	t.set_color("font_color", "RailButton", TEXT_DIM)
 	t.set_color("font_hover_color", "RailButton", TEXT)
@@ -163,7 +180,7 @@ static func _style_buttons(t: Theme) -> void:
 	t.set_type_variation("ModeButton", "Button")
 	t.set_stylebox("normal", "ModeButton", _box(Color(0, 0, 0, 0), 7, Color(0, 0, 0, 0), 0, 13, 5))
 	t.set_stylebox("hover", "ModeButton", _box(PANEL_2, 7, Color(0, 0, 0, 0), 0, 13, 5))
-	t.set_stylebox("pressed", "ModeButton", _box(PANEL_3, 7, LINE, 1, 13, 5))
+	t.set_stylebox("pressed", "ModeButton", _box(PANEL_3, 7, Color(MINT, 0.55), 1, 13, 5))
 	t.set_stylebox("focus", "ModeButton", _focus_box(CYAN))
 	t.set_color("font_color", "ModeButton", TEXT_DIM)
 	t.set_color("font_hover_color", "ModeButton", TEXT)
@@ -172,13 +189,13 @@ static func _style_buttons(t: Theme) -> void:
 
 	# Handheld bottom tabs ---------------------------------------------------------
 	t.set_type_variation("TabButton", "Button")
-	t.set_stylebox("normal", "TabButton", _box(Color(0, 0, 0, 0), 8, Color(0, 0, 0, 0), 0, 8, 12))
-	t.set_stylebox("hover", "TabButton", _box(PANEL_2, 8, Color(0, 0, 0, 0), 0, 8, 12))
-	t.set_stylebox("pressed", "TabButton", _box(PANEL_3, 8, MINT, 1, 8, 12))
+	t.set_stylebox("normal", "TabButton", _box(Color(0, 0, 0, 0), 8, Color(0, 0, 0, 0), 0, 8, 10))
+	t.set_stylebox("hover", "TabButton", _box(PANEL_2, 8, Color(0, 0, 0, 0), 0, 8, 10))
+	t.set_stylebox("pressed", "TabButton", _box(PANEL_2, 8, Color(MINT, 0.75), 1, 8, 10))
 	t.set_stylebox("focus", "TabButton", _focus_box(CYAN))
 	t.set_color("font_color", "TabButton", TEXT_DIM)
-	t.set_color("font_pressed_color", "TabButton", MINT)
-	t.set_font_size("font_size", "TabButton", 14)
+	t.set_color("font_pressed_color", "TabButton", TEXT)
+	t.set_font_size("font_size", "TabButton", 15)
 
 	# Tiny icon/text button -----------------------------------------------------------
 	t.set_type_variation("GhostButton", "Button")
@@ -189,6 +206,17 @@ static func _style_buttons(t: Theme) -> void:
 	t.set_color("font_color", "GhostButton", TEXT_DIM)
 	t.set_color("font_pressed_color", "GhostButton", MINT)
 	t.set_font_size("font_size", "GhostButton", 14)
+
+	# Command palette rows -------------------------------------------------------
+	t.set_type_variation("PaletteRow", "Button")
+	t.set_stylebox("normal", "PaletteRow", _box(Color(0, 0, 0, 0), 10, Color(0, 0, 0, 0), 0, 12, 8))
+	t.set_stylebox("hover", "PaletteRow", _box(PANEL_2, 10, LINE_SOFT, 1, 12, 8))
+	t.set_stylebox("pressed", "PaletteRow", _box(PANEL_3, 10, MINT, 1, 12, 8))
+	t.set_stylebox("focus", "PaletteRow", _box(PANEL_3, 10, MINT, 2, 12, 8))
+	t.set_color("font_color", "PaletteRow", TEXT)
+	t.set_color("font_hover_color", "PaletteRow", TEXT)
+	t.set_color("font_focus_color", "PaletteRow", TEXT)
+	t.set_font_size("font_size", "PaletteRow", 16)
 
 
 # --------------------------------------------------------------------------
@@ -227,13 +255,19 @@ static func _style_panels(t: Theme) -> void:
 	t.set_stylebox("panel", "StatusBar", status)
 
 	t.set_type_variation("Card", "PanelContainer")
-	t.set_stylebox("panel", "Card", _box(PANEL, 16, LINE, 1, 24, 22))
+	var card := _box(PANEL, 16, LINE, 1, 24, 22)
+	card.shadow_color = Color(0, 0, 0, 0.35)
+	card.shadow_size = 16
+	t.set_stylebox("panel", "Card", card)
 
 	t.set_type_variation("Raised", "PanelContainer")
 	t.set_stylebox("panel", "Raised", _box(PANEL_2, 12, LINE, 1, 16, 14))
 
 	t.set_type_variation("Toast", "PanelContainer")
-	t.set_stylebox("panel", "Toast", _box(PANEL_3, 12, LINE, 1, 18, 10))
+	var toast := _box(PANEL_3, 12, LINE, 1, 18, 10)
+	toast.shadow_color = Color(0, 0, 0, 0.45)
+	toast.shadow_size = 12
+	t.set_stylebox("panel", "Toast", toast)
 
 	t.set_type_variation("Segmented", "PanelContainer")
 	t.set_stylebox("panel", "Segmented", _box(BG_DEEP, 10, LINE, 1, 4, 4))
@@ -243,6 +277,17 @@ static func _style_panels(t: Theme) -> void:
 
 	t.set_type_variation("Chip", "PanelContainer")
 	t.set_stylebox("panel", "Chip", _box(PANEL_2, 8, LINE, 1, 10, 3))
+
+	# Small keyboard/controller keycap, e.g. "A", "F10", "L/R".
+	t.set_type_variation("Keycap", "PanelContainer")
+	t.set_stylebox("panel", "Keycap", _box(PANEL_3, 6, LINE, 1, 7, 1))
+
+	# Command palette surface ---------------------------------------------------
+	t.set_type_variation("PalettePanel", "PanelContainer")
+	var palette := _box(PANEL, 18, LINE, 1, 0, 0)
+	palette.shadow_color = Color(0, 0, 0, 0.55)
+	palette.shadow_size = 28
+	t.set_stylebox("panel", "PalettePanel", palette)
 
 
 # --------------------------------------------------------------------------

@@ -33,8 +33,9 @@ USB keyboard/mouse support.
 
 ## Design target and Switch
 
-The whole app is built around Switch constraints: 1280x720 handheld and
-TV output, 60 fps UI budget, 4 GB-class memory discipline, controller-only
+The whole app is built around console constraints: a 720p logical grid
+that scales crisply to 1080p handheld and 1080p-4K TV output (Switch 2),
+a 60 fps UI budget, 4 GB-class memory discipline, controller-only
 navigation, and SD-card project storage. Platform specifics live behind
 abstractions (`ProjectIO` for storage, `LuaHost` for the runtime), so a
 Nintendo SDK port slots in without touching the tools. Shipping on real

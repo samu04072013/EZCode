@@ -101,7 +101,13 @@ Capture harness flags (`tools/capture.tscn`):
 --tool=code|graph|sprite|sound|files   --mode=tv|handheld
 --blind            strip branding for blind judging
 --extra=<name>     piece-specific hook, e.g. "keyboard", "preview"
+--size=WxH         render at a real output resolution (e.g. 1920x1080,
+                   3840x2160) through the actual canvas_items stretch.
+                   Default 1280x720.
 ```
+
+Hardware target: Switch 2 is 1080p handheld and 1080p-4K TV. Never hardcode
+720p claims; the 720p grid is only the logical design base.
 
 Views should read `App.debug_flags` for `--extra` in their `_ready()`.
 

@@ -1,0 +1,45 @@
+#!/usr/bin/env python
+"""Build the ezlua GDExtension.
+
+Usage (from addons/ezlua):
+    scons -j16                      # debug build (Godot editor / headless tests)
+    scons -j16 target=template_release
+    scons -j16 api_version=4.7 platform=linux
+
+godot-cpp is vendored under third_party/godot-cpp. Its master branch
+supports generating bindings for the Godot 4.7 API via `api_version=4.7`
+(there is no godot-4.7 tag yet).
+"""
+
+api_version = ARGUMENTS.get("api_version", "4.7")
+env = SConscript("third_party/godot-cpp/SConstruct", {"api_version": api_version})
+
+env.Append(CPPPATH=["src"])
+
+if env["platform"] == "linux":
+    # System Lua 5.4 (headers: /usr/include/lua5.4, library: liblua5.4).
+    env.Append(CPPPATH=["/usr/include/lua5.4"])
+    env.Append(LIBS=["lua5.4"])
+    env.Append(LIBPATH=["/usr/lib64", "/usr/lib/x86_64-linux-gnu", "/usr/lib"])
+elif env["platform"] in ("macos", "ios"):
+    env.Append(CPPPATH=["/opt/homebrew/include/lua5.4"])
+    env.Append(LIBS=["lua5.4"])
+    env.Append(LIBPATH=["/opt/homebrew/lib"])
+else:
+    # Windows / other: point LUA_DIR at a Lua 5.4 SDK.
+    lua_dir = os.environ.get("LUA_DIR", "")
+    if lua_dir:
+        env.Append(CPPPATH=[lua_dir + "/include"])
+        env.Append(LIBPATH=[lua_dir + "/lib"])
+    env.Append(LIBS=["lua5.4"])
+    if lua_dir:
+        env.Append(LIBS=["lua54"])
+
+sources = Glob("src/*.cpp")
+library = env.SharedLibrary(
+    target="bin/ezlua{}{}".format(env["suffix"], env["SHLIBSUFFIX"]),
+    source=sources,
+)
+
+env.NoCache(library)
+Default(library)
