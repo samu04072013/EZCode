@@ -57,6 +57,8 @@ and a Wide/Compact layout choice. Everything is controller-navigable.
 - `src/io/` - project save/load on top of the `ProjectIO` storage contract.
 - `src/preview/` - real-time preview, hot reload, performance HUD.
 - `src/lua/` - Lua runtime integration (native extension when present).
+- `server/` - self-hostable level-sharing API (dependency-free Python, Docker, tests).
+- `web/` - static level catalog published to GitHub Pages by a workflow.
 - `tests/` - headless test suite.
 - `tools/` - screenshot harness and the live progress page generator.
 
