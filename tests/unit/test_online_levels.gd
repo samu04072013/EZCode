@@ -7,6 +7,7 @@ const Model := preload("res://src/online/levels_model.gd")
 const StateScript := preload("res://src/online/levels_state.gd")
 const InstallerScript := preload("res://src/online/level_installer.gd")
 const SourceScript := preload("res://src/online/levels_source.gd")
+const PublisherScript := preload("res://src/online/levels_publisher.gd")
 const StoreScript := preload("res://src/io/project_store.gd")
 
 var _root := ""
@@ -524,6 +525,212 @@ func test_install_from_cached_download() -> void:
 	if project != null:
 		assert_eq(project.project_name, str(level["title"]))
 	assert_eq(_installer.remove(str(level["id"])), OK)
+
+
+# --------------------------------------------------------------------------
+# Publishing (injectable uploader - no network in tests)
+# --------------------------------------------------------------------------
+
+func test_publish_slug_generation() -> void:
+	assert_eq(PublisherScript.slugify("Neon Pong"), "neon-pong")
+	assert_eq(PublisherScript.slugify("  Hello, World!!  "), "hello-world")
+	assert_eq(PublisherScript.slugify("keep_underscores-and-dashes"), "keep_underscores-and-dashes")
+	assert_eq(PublisherScript.slugify("MiXeD 123"), "mixed-123")
+	assert_eq(PublisherScript.slugify(""), "level", "empty titles still get an id")
+	assert_eq(PublisherScript.slugify("!!!"), "level")
+	assert_eq(PublisherScript.slugify("a".repeat(80)).length(), 64, "capped at 64")
+	var long: String = PublisherScript.slugify("word ".repeat(30))
+	assert_true(long.length() <= 64)
+	assert_false(long.ends_with("-"))
+	for ch in long:
+		assert_true("abcdefghijklmnopqrstuvwxyz0123456789_-".contains(ch),
+			"slug only uses a-z0-9_-: %s" % ch)
+	assert_eq(PublisherScript.slugify("Pong ⚡ Édition"), "pong-dition", "unicode folds to separators")
+
+
+func test_publish_request_shape() -> void:
+	var request: Dictionary = PublisherScript.build_request({
+		"id": "My Level!!", "title": "My Level", "author": "ann",
+		"description": "A test level", "category": "Arcade",
+		"tags": "Fast, Fun, Fast", "version": "1.2",
+		"payload_base64": "QUJD",
+		"base_url": "https://levels.example.dev/",
+		"api_key": "secret123",
+	})
+	assert_eq(str(request["url"]), "https://levels.example.dev/api/levels")
+	assert_eq(str(request["id"]), "my-level")
+	var headers: PackedStringArray = request["headers"]
+	assert_true(headers.has("Content-Type: application/json"))
+	assert_true(headers.has("X-API-Key: secret123"))
+
+	var body: Dictionary = JSON.parse_string(str(request["body"]))
+	for key in ["id", "title", "author", "description", "category", "tags", "version", "payload_base64"]:
+		assert_true(body.has(key), "body has %s" % key)
+	assert_eq(str(body["id"]), "my-level")
+	assert_eq(str(body["title"]), "My Level")
+	assert_eq(str(body["payload_base64"]), "QUJD")
+	assert_eq(body["tags"], ["Fast", "Fun"], "tags are trimmed and deduped")
+	assert_eq(str(body["version"]), "1.2")
+
+	var no_key: Dictionary = PublisherScript.build_request(
+		{"id": "x", "title": "X", "payload_base64": ""}, "https://x.dev", "")
+	for header in no_key["headers"]:
+		assert_false(str(header).begins_with("X-API-Key"), "no key header without a key")
+
+
+func test_package_project_base64_and_temp_cleanup() -> void:
+	var project := ProjectData.new_demo()
+	project.project_name = "Publish Me"
+	var packed: Dictionary = PublisherScript.package_project(_store, project)
+	assert_true(bool(packed["ok"]), str(packed["error"]))
+	var bytes: PackedByteArray = packed["bytes"]
+	assert_gt(float(bytes.size()), 0.0)
+
+	# No temp file left behind in project storage.
+	var leftovers := 0
+	var da := DirAccess.open(_store.ensure_projects_root())
+	assert_not_null(da)
+	if da != null:
+		for file_name in da.get_files():
+			if str(file_name).begins_with(".publish_"):
+				leftovers += 1
+	assert_eq(leftovers, 0, "temp .ezp deleted after packaging")
+
+	# The bytes are a real, loadable .ezp.
+	var check_path := _root.path_join("check.ezp")
+	var f := FileAccess.open(check_path, FileAccess.WRITE)
+	assert_not_null(f)
+	if f != null:
+		f.store_buffer(bytes)
+		f.close()
+	var loaded: ProjectData = _store.load_project(check_path)
+	assert_not_null(loaded)
+	if loaded != null:
+		assert_eq(loaded.project_name, "Publish Me")
+
+	# Base64 roundtrip through the request body.
+	var request: Dictionary = PublisherScript.build_request({
+		"id": "publish-me", "title": "Publish Me",
+		"payload_base64": Marshalls.raw_to_base64(bytes),
+	}, "https://x.dev")
+	var body: Dictionary = JSON.parse_string(str(request["body"]))
+	var decoded := Marshalls.base64_to_raw(str(body["payload_base64"]))
+	assert_true(decoded == bytes, "payload survives base64")
+
+	assert_false(bool(PublisherScript.package_project(null, project)["ok"]))
+	assert_false(bool(PublisherScript.package_project(_store, null)["ok"]))
+
+
+func test_publish_config_persistence() -> void:
+	var cfg_path := _root.path_join("publish.cfg")
+	var seed_cfg := ConfigFile.new()
+	seed_cfg.set_value("likes", "neon_runner", true)
+	seed_cfg.set_value("installed", "neon_runner", "/tmp/x.ezp")
+	assert_eq(seed_cfg.save(cfg_path), OK)
+
+	var empty: Dictionary = PublisherScript.read_config(cfg_path)
+	assert_eq(str(empty["catalog_url"]), "")
+	assert_eq(str(empty["api_key"]), "")
+
+	assert_eq(PublisherScript.save_config(cfg_path, {
+		"catalog_url": "https://levels.example.dev",
+		"api_key": "k123",
+		"author": "ann",
+	}), OK)
+	var read: Dictionary = PublisherScript.read_config(cfg_path)
+	assert_eq(str(read["catalog_url"]), "https://levels.example.dev")
+	assert_eq(str(read["api_key"]), "k123")
+	assert_eq(str(read["author"]), "ann")
+
+	# Browser state and the ONLINE source share the same file.
+	var check := ConfigFile.new()
+	assert_eq(check.load(cfg_path), OK)
+	assert_true(bool(check.get_value("likes", "neon_runner", false)))
+	assert_eq(str(check.get_value("installed", "neon_runner", "")), "/tmp/x.ezp")
+	assert_eq(SourceScript.read_cfg_url(cfg_path), "https://levels.example.dev")
+
+	var missing: Dictionary = PublisherScript.read_config(_root.path_join("nope.cfg"))
+	assert_eq(str(missing["catalog_url"]), "")
+
+
+func test_publish_error_mapping() -> void:
+	assert_true(PublisherScript.error_for_status(401).contains("401"))
+	assert_true(PublisherScript.error_for_status(409).contains("409"))
+	assert_true(PublisherScript.error_for_status(413).contains("413"))
+	assert_true(PublisherScript.error_for_status(503).contains("503"))
+	assert_eq(PublisherScript.error_for_status(204), "")
+
+	var ok: Dictionary = PublisherScript.normalize_response({"ok": true, "status": 201}, "demo")
+	assert_true(bool(ok["ok"]))
+	assert_eq(str(ok["id"]), "demo")
+
+	var unauthorized: Dictionary = PublisherScript.normalize_response(
+		{"ok": true, "status": 401, "body": "{\"error\":\"bad key\"}"})
+	assert_false(bool(unauthorized["ok"]))
+	assert_true(str(unauthorized["error"]).contains("401"))
+
+	var conflict: Dictionary = PublisherScript.normalize_response({"ok": true, "status": 409})
+	assert_true(str(conflict["error"]).contains("409"))
+	var too_big: Dictionary = PublisherScript.normalize_response({"ok": true, "status": 413})
+	assert_true(str(too_big["error"]).contains("413"))
+	var server: Dictionary = PublisherScript.normalize_response({"ok": true, "status": 503})
+	assert_true(str(server["error"]).contains("503"))
+
+	var offline: Dictionary = PublisherScript.normalize_response(
+		{"ok": false, "status": 0, "error": "Cannot resolve host."})
+	assert_false(bool(offline["ok"]))
+	assert_true(str(offline["error"]).contains("Cannot resolve"))
+
+	var detail: Dictionary = PublisherScript.normalize_response(
+		{"ok": false, "status": 418, "body": "{\"error\":\"teapot\"}"})
+	assert_eq(str(detail["error"]), "teapot", "server detail used when no status mapping")
+
+
+func test_publish_injected_uploader() -> void:
+	var requests: Array = []
+	var publisher: Variant = PublisherScript.new("https://levels.example.dev", "key1",
+		func(request: Dictionary, done: Callable) -> void:
+			requests.append(request)
+			done.call({"ok": true, "status": 201, "body": "{\"id\":\"demo\"}"}))
+	var results: Array = []
+	publisher.publish({"id": "demo", "title": "Demo", "author": "ann", "tags": "A,B", "version": "1.0"},
+		"payload".to_utf8_buffer(), func(r: Dictionary) -> void: results.append(r))
+	assert_eq(requests.size(), 1)
+	assert_eq(results.size(), 1)
+	assert_true(bool(results[0]["ok"]))
+	assert_eq(str(results[0]["id"]), "demo")
+	var body: Dictionary = JSON.parse_string(str(requests[0]["body"]))
+	assert_eq(Marshalls.base64_to_raw(str(body["payload_base64"])).get_string_from_utf8(), "payload")
+
+	# No URL: clear error, uploader never runs.
+	var no_url_calls: Array = []
+	var no_url: Variant = PublisherScript.new("", "key",
+		func(_request: Dictionary, _done: Callable) -> void: no_url_calls.append(1))
+	var no_url_result: Array = []
+	no_url.publish({"title": "X"}, PackedByteArray(),
+		func(r: Dictionary) -> void: no_url_result.append(r))
+	assert_false(bool(no_url_result[0]["ok"]))
+	assert_true(str(no_url_result[0]["error"]).to_lower().contains("server url"))
+	assert_eq(no_url_calls.size(), 0)
+
+	# Empty key: clear error.
+	var no_key: Variant = PublisherScript.new("https://x.dev", "",
+		func(_request: Dictionary, _done: Callable) -> void: pass)
+	var no_key_result: Array = []
+	no_key.publish({"title": "X"}, PackedByteArray(),
+		func(r: Dictionary) -> void: no_key_result.append(r))
+	assert_false(bool(no_key_result[0]["ok"]))
+	assert_true(str(no_key_result[0]["error"]).to_lower().contains("api key"))
+
+	# Transport error maps through.
+	var failing: Variant = PublisherScript.new("https://x.dev", "k",
+		func(_request: Dictionary, done: Callable) -> void:
+			done.call({"ok": false, "status": 0, "error": "No network."}))
+	var failing_result: Array = []
+	failing.publish({"title": "X"}, PackedByteArray(),
+		func(r: Dictionary) -> void: failing_result.append(r))
+	assert_false(bool(failing_result[0]["ok"]))
+	assert_true(str(failing_result[0]["error"]).contains("No network"))
 
 
 # --------------------------------------------------------------------------

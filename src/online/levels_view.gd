@@ -14,6 +14,7 @@ const Model := preload("res://src/online/levels_model.gd")
 const StateScript := preload("res://src/online/levels_state.gd")
 const InstallerScript := preload("res://src/online/level_installer.gd")
 const SourceScript := preload("res://src/online/levels_source.gd")
+const PublisherScript := preload("res://src/online/levels_publisher.gd")
 const ThumbScript := preload("res://src/online/level_thumb.gd")
 const UiKit := preload("res://src/ui/ui_kit.gd")
 
@@ -29,6 +30,7 @@ var _filtered: Array = []
 var _state
 var _installer
 var _source
+var _publisher
 
 var _source_mode := "local"
 var _remote_base := ""
@@ -102,6 +104,28 @@ var _modal_cancel: Button
 var _modal_action := Callable()
 var _modal_return_focus: Control
 
+# Publish modal --------------------------------------------------------------
+var _publish_modal: Control
+var _publish_hint: Label
+var _publish_title: LineEdit
+var _publish_id: LineEdit
+var _publish_author: LineEdit
+var _publish_desc: LineEdit
+var _publish_category: LineEdit
+var _publish_tags: LineEdit
+var _publish_version: LineEdit
+var _publish_url: LineEdit
+var _publish_key: LineEdit
+var _publish_status: Label
+var _publish_btn: Button
+var _publish_cancel: Button
+var _publish_play: Button
+var _publish_syncing_id := false
+var _publish_id_edited := false
+var _publish_busy := false
+var _published_id := ""
+var _publish_open_btn: Button
+
 
 func _ready() -> void:
 	theme = App.theme if App.theme != null else ThemeFactory.build()
@@ -114,6 +138,7 @@ func _ready() -> void:
 	_remote_base = SourceScript.configured_url(_state.path)
 	_source = SourceScript.new(_remote_base, _make_http_fetcher())
 	_source.payload_fetcher = _make_http_payload_fetcher()
+	_publisher = PublisherScript.new(_remote_base, "", _make_http_uploader())
 	_build()
 	_refresh_categories()
 	_refresh_list()
@@ -153,6 +178,7 @@ func _build() -> void:
 
 	root.add_child(_build_footer())
 	_build_modal()
+	_build_publish_modal()
 
 
 func _build_backdrop() -> Control:
@@ -196,6 +222,16 @@ func _build_header() -> Control:
 	row.add_child(spacer)
 
 	row.add_child(_build_source_toggle())
+
+	_publish_open_btn = Button.new()
+	_publish_open_btn.name = "PublishButton"
+	_publish_open_btn.text = "PUBLISH"
+	_publish_open_btn.theme_type_variation = "PrimaryButton"
+	_publish_open_btn.custom_minimum_size = Vector2(0, 32)
+	_publish_open_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_publish_open_btn.tooltip_text = "Publish the current project to the online levels server"
+	_publish_open_btn.pressed.connect(_open_publish)
+	row.add_child(_publish_open_btn)
 
 	var local := UiKit.chip("LOCAL CATALOG", ThemeFactory.MINT)
 	local.tooltip_text = "The catalog is bundled with EZCode. No community server is contacted unless you switch SOURCE to ONLINE."
@@ -1274,6 +1310,31 @@ func _http_result_text(result: int) -> String:
 			return "Network error (%d)." % result
 
 
+func _make_http_uploader() -> Callable:
+	return Callable(self, "_http_post_level")
+
+
+## POSTs the publish request as JSON with the X-API-Key header.
+func _http_post_level(request: Dictionary, done: Callable) -> void:
+	var http := HTTPRequest.new()
+	http.timeout = 30.0
+	add_child(http)
+	http.request_completed.connect(
+		func(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+			http.queue_free()
+			done.call({
+				"ok": result == HTTPRequest.RESULT_SUCCESS,
+				"status": code,
+				"body": body.get_string_from_utf8(),
+				"error": "" if result == HTTPRequest.RESULT_SUCCESS else _http_result_text(result),
+			}))
+	var err := http.request(str(request.get("url", "")), request.get("headers", PackedStringArray()),
+		HTTPClient.METHOD_POST, str(request.get("body", "")))
+	if err != OK:
+		http.queue_free()
+		done.call({"ok": false, "status": 0, "body": "", "error": "Request failed (%s)" % error_string(err)})
+
+
 func _file_size(path: String) -> int:
 	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:
@@ -1284,7 +1345,10 @@ func _file_size(path: String) -> int:
 
 
 func _play_selected() -> void:
-	var level := _selected_level()
+	_play_level(_selected_level())
+
+
+func _play_level(level: Dictionary) -> void:
 	if level.is_empty():
 		return
 	var id := String(level.get("id", ""))
@@ -1464,6 +1528,374 @@ func _style_confirm(danger: bool) -> void:
 
 
 # --------------------------------------------------------------------------
+# Publish
+# --------------------------------------------------------------------------
+
+func _build_publish_modal() -> void:
+	_publish_modal = Control.new()
+	_publish_modal.name = "PublishModal"
+	_publish_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_publish_modal.visible = false
+	_publish_modal.mouse_filter = Control.MOUSE_FILTER_STOP
+	_publish_modal.z_index = 120
+	add_child(_publish_modal)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.02, 0.03, 0.05, 0.82)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_publish_modal.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_publish_modal.add_child(center)
+
+	var card := PanelContainer.new()
+	card.theme_type_variation = "Card"
+	card.custom_minimum_size = Vector2(660, 0)
+	center.add_child(card)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 7)
+	card.add_child(col)
+
+	col.add_child(UiKit.section_header("Publish level", ThemeFactory.MINT))
+
+	_publish_hint = _label("", "Faint", 12)
+	_publish_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_publish_hint)
+
+	_publish_title = _form_field(col, "TITLE", "Level title")
+	_publish_title.text_changed.connect(_on_publish_title_changed)
+
+	var id_box := VBoxContainer.new()
+	id_box.add_theme_constant_override("separation", 2)
+	col.add_child(id_box)
+	id_box.add_child(_label("ID (URL SLUG)", "SectionLabel"))
+	_publish_id = _line_edit("lowercase a-z 0-9 _ -")
+	_publish_id.text_changed.connect(func(_text: String) -> void:
+		if not _publish_syncing_id:
+			_publish_id_edited = true)
+	id_box.add_child(_publish_id)
+
+	var pair := HBoxContainer.new()
+	pair.add_theme_constant_override("separation", 10)
+	col.add_child(pair)
+	_publish_author = _form_field(pair, "AUTHOR", "your handle", false, true)
+	_publish_version = _form_field(pair, "VERSION", "1.0", false, true)
+
+	var pair2 := HBoxContainer.new()
+	pair2.add_theme_constant_override("separation", 10)
+	col.add_child(pair2)
+	_publish_category = _form_field(pair2, "CATEGORY", "Arcade", false, true)
+	_publish_tags = _form_field(pair2, "TAGS", "comma, separated", false, true)
+
+	_publish_desc = _form_field(col, "DESCRIPTION", "What is it? How does it play?")
+
+	_publish_url = _form_field(col, "SERVER URL", "https://levels.example.dev")
+	_publish_url.text_changed.connect(func(_text: String) -> void: _update_publish_hint())
+
+	var key_box := VBoxContainer.new()
+	key_box.add_theme_constant_override("separation", 2)
+	col.add_child(key_box)
+	key_box.add_child(_label("API KEY", "SectionLabel"))
+	_publish_key = _line_edit("stored in user://online_levels.cfg")
+	_publish_key.secret = true
+	key_box.add_child(_publish_key)
+
+	_publish_status = _label("", "Dim", 12)
+	_publish_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_publish_status)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.alignment = BoxContainer.ALIGNMENT_END
+	col.add_child(row)
+
+	_publish_play = Button.new()
+	_publish_play.text = "PLAY"
+	_publish_play.theme_type_variation = "PrimaryButton"
+	_publish_play.visible = false
+	_publish_play.pressed.connect(_publish_play_level)
+	row.add_child(_publish_play)
+
+	_publish_cancel = Button.new()
+	_publish_cancel.text = "CANCEL"
+	_publish_cancel.theme_type_variation = "GhostButton"
+	_publish_cancel.pressed.connect(_close_publish)
+	row.add_child(_publish_cancel)
+
+	_publish_btn = Button.new()
+	_publish_btn.text = "PUBLISH"
+	_publish_btn.theme_type_variation = "PrimaryButton"
+	_publish_btn.custom_minimum_size = Vector2(120, 34)
+	_publish_btn.pressed.connect(_publish_submit)
+	row.add_child(_publish_btn)
+
+
+func _line_edit(placeholder := "") -> LineEdit:
+	var edit := LineEdit.new()
+	edit.placeholder_text = placeholder
+	edit.custom_minimum_size = Vector2(0, 32)
+	edit.max_length = 512
+	edit.add_theme_color_override("font_placeholder_color", ThemeFactory.TEXT_FAINT)
+	return edit
+
+
+func _form_field(parent: Control, title: String, placeholder := "", secret := false,
+		expand := false) -> LineEdit:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 2)
+	if expand:
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(box)
+	box.add_child(_label(title, "SectionLabel"))
+	var edit := _line_edit(placeholder)
+	edit.secret = secret
+	box.add_child(edit)
+	return edit
+
+
+func _open_publish() -> void:
+	if _publish_modal == null:
+		return
+	var cfg := PublisherScript.read_config(_state.path)
+	var project_name := App.project.project_name if App.project != null else "Untitled"
+	_publish_title.text = project_name
+	_publish_syncing_id = true
+	_publish_id.text = PublisherScript.slugify(project_name)
+	_publish_syncing_id = false
+	_publish_id_edited = false
+	_publish_author.text = str(cfg["author"])
+	_publish_desc.text = ""
+	_publish_category.text = _category if _category != Model.ALL_CATEGORIES else "Arcade"
+	_publish_tags.text = ""
+	_publish_version.text = "1.0"
+	_publish_url.text = _remote_base if _remote_base != "" else str(cfg["catalog_url"])
+	_publish_key.text = str(cfg["api_key"])
+	_publish_status.text = ""
+	_publish_status.remove_theme_color_override("font_color")
+	_publish_play.visible = false
+	_publish_btn.disabled = false
+	_publish_busy = false
+	_publish_modal.visible = true
+	_update_publish_hint()
+	_wire_publish_focus()
+	_publish_title.grab_focus()
+	_publish_title.select_all()
+
+
+func _close_publish() -> void:
+	if _publish_modal != null:
+		_publish_modal.visible = false
+	if _rows.has(_selected_id):
+		(_rows[_selected_id] as Control).grab_focus()
+	elif _search != null:
+		_search.grab_focus()
+
+
+func _on_publish_title_changed(text: String) -> void:
+	if _publish_syncing_id or _publish_id_edited:
+		return
+	_publish_syncing_id = true
+	_publish_id.text = PublisherScript.slugify(text)
+	_publish_syncing_id = false
+
+
+func _update_publish_hint() -> void:
+	if _publish_hint == null:
+		return
+	if App.project == null:
+		_publish_hint.text = "No project is open. Open a project first."
+		return
+	var url := _publish_url.text.strip_edges() if _publish_url != null else ""
+	if url == "":
+		_publish_hint.text = "No server configured yet. Enter the Server URL below (or set EZCODE_LEVELS_URL / catalog_url in user://online_levels.cfg). LOCAL browsing keeps working."
+	else:
+		_publish_hint.text = "Publishing “%s” to %s · the project is packaged as a .ezp and uploaded as JSON." % [
+			App.project.project_name, _host_of(url)]
+
+
+func _publish_submit() -> void:
+	if _publish_busy:
+		return
+	if App.project == null:
+		_set_publish_status("No project is open.", "error")
+		return
+	var url := _publish_url.text.strip_edges().trim_suffix("/")
+	if url == "":
+		_set_publish_status("No server URL yet - enter one below or set EZCODE_LEVELS_URL.", "error")
+		_publish_url.grab_focus()
+		return
+	if not SourceScript.is_valid_base(url):
+		_set_publish_status("Server URL must start with https:// (or http://).", "error")
+		_publish_url.grab_focus()
+		return
+	var key := _publish_key.text.strip_edges()
+	if key == "":
+		_set_publish_status("Add your API key to publish.", "error")
+		_publish_key.grab_focus()
+		return
+	var id := PublisherScript.slugify(_publish_id.text)
+	_publish_syncing_id = true
+	_publish_id.text = id
+	_publish_syncing_id = false
+	var author := _publish_author.text.strip_edges()
+
+	var cfg_err := PublisherScript.save_config(_state.path, {
+		"catalog_url": url, "api_key": key, "author": author,
+	})
+	if cfg_err != OK:
+		_set_publish_status("Could not save the server settings (%s)." % error_string(cfg_err), "error")
+		return
+	_remote_base = url
+	_source.base_url = url
+	_update_source_ui()
+
+	_publish_busy = true
+	_publish_btn.disabled = true
+	_publish_play.visible = false
+	_set_publish_status("Packaging project…", "dim")
+	var packaged := PublisherScript.package_project(App.io, App.project)
+	if not bool(packaged["ok"]):
+		_publish_busy = false
+		_publish_btn.disabled = false
+		_set_publish_status(str(packaged["error"]), "error")
+		return
+	var meta := {
+		"id": id,
+		"title": _publish_title.text,
+		"author": author,
+		"description": _publish_desc.text,
+		"category": _publish_category.text,
+		"tags": _publish_tags.text,
+		"version": _publish_version.text,
+		"base_url": url,
+		"api_key": key,
+	}
+	_set_publish_status("Sending to %s …" % _host_of(url), "amber")
+	_publisher.base_url = url
+	_publisher.api_key = key
+	var bytes: PackedByteArray = packaged["bytes"]
+	_publisher.publish(meta, bytes, func(result: Dictionary) -> void:
+		_on_publish_done(result, meta, bytes))
+
+
+func _on_publish_done(result: Dictionary, meta: Dictionary, bytes: PackedByteArray) -> void:
+	_publish_busy = false
+	_publish_btn.disabled = false
+	var id := str(result.get("id", meta["id"]))
+	if not bool(result.get("ok", false)):
+		_set_publish_status(str(result.get("error", "Publish failed.")), "error")
+		return
+	_published_id = id
+	_set_publish_status("Published %s · installed locally · PLAY is ready." % id, "ok")
+
+	# Mark the published level installed: reuse the current project file, or
+	# save a copy into project storage when it has never been saved.
+	var install_path := App.current_path
+	if install_path == "" or not FileAccess.file_exists(install_path):
+		install_path = _unique_install_path(App.project.project_name)
+		if App.io.save(App.project, install_path) != OK:
+			install_path = ""
+	if install_path != "":
+		_state.set_installed(id, install_path)
+		_state.save_state()
+
+	_upsert_level({
+		"id": id,
+		"title": str(meta["title"]).strip_edges(),
+		"author": str(meta["author"]).strip_edges(),
+		"category": str(meta["category"]).strip_edges() if str(meta["category"]).strip_edges() != "" else "Misc",
+		"description": str(meta["description"]).strip_edges(),
+		"tags": PublisherScript.normalize_tags(meta["tags"]),
+		"likes": 0,
+		"size_kb": maxi(1, int(ceil(bytes.size() / 1024.0))),
+		"updated": Time.get_date_string_from_system(),
+		"version": str(meta["version"]).strip_edges(),
+		"payload": SourceScript.resolve_payload(_remote_base, "levels/%s.ezp" % id),
+	})
+	_publish_play.visible = true
+	_publish_play.text = "PLAY %s" % id
+	_wire_publish_focus()
+	_publish_play.grab_focus()
+
+
+func _publish_play_level() -> void:
+	var id := _published_id
+	_close_publish()
+	var level := _level_by_id(id)
+	if level.is_empty():
+		return
+	_selected_id = id
+	_refresh_detail()
+	_play_level(level)
+
+
+func _upsert_level(entry: Dictionary) -> void:
+	var id := str(entry.get("id", ""))
+	var replaced := false
+	for i in _remote_catalog.size():
+		if str(_remote_catalog[i].get("id", "")) == id:
+			_remote_catalog[i] = entry
+			replaced = true
+			break
+	if not replaced:
+		_remote_catalog.append(entry)
+	_catalog = SourceScript.merge_catalogs(_remote_catalog, _local_catalog)
+	_refresh_categories()
+	_refresh_list()
+	_selected_id = id
+	_refresh_detail()
+
+
+func _set_publish_status(text: String, tone := "dim") -> void:
+	if _publish_status == null:
+		return
+	_publish_status.text = text
+	var color := ThemeFactory.TEXT_DIM
+	match tone:
+		"ok":
+			color = ThemeFactory.MINT
+		"error":
+			color = ThemeFactory.RED
+		"amber":
+			color = ThemeFactory.AMBER
+	_publish_status.add_theme_color_override("font_color", color)
+	if tone != "dim":
+		_notify(text)
+
+
+func _wire_publish_focus() -> void:
+	var ring: Array[Control] = [
+		_publish_title, _publish_id, _publish_author, _publish_version,
+		_publish_category, _publish_tags, _publish_desc, _publish_url,
+		_publish_key, _publish_cancel, _publish_btn,
+	]
+	if _publish_play.visible:
+		ring.insert(ring.size() - 2, _publish_play)
+	for i in ring.size():
+		ring[i].focus_next = ring[i].get_path_to(ring[(i + 1) % ring.size()])
+		ring[i].focus_previous = ring[i].get_path_to(ring[(i - 1 + ring.size()) % ring.size()])
+
+
+func _unique_install_path(display_name: String) -> String:
+	if App.io != null and App.io.has_method("unique_path"):
+		return str(App.io.call("unique_path", display_name))
+	var root := App.io.ensure_projects_root() if App.io != null else "user://projects/ezcode"
+	var base := str(display_name).strip_edges().to_snake_case()
+	if base == "":
+		base = "level"
+	var candidate := root.path_join(base + ".ezp")
+	var n := 2
+	while FileAccess.file_exists(candidate):
+		candidate = root.path_join("%s_%d.ezp" % [base, n])
+		n += 1
+	return candidate
+
+
+# --------------------------------------------------------------------------
 # Focus
 # --------------------------------------------------------------------------
 
@@ -1557,6 +1989,12 @@ func _focus_list_first() -> void:
 # --------------------------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _publish_modal != null and _publish_modal.visible:
+		if event.is_action_pressed(&"ui_cancel") or event.is_action_pressed(&"btn_cancel"):
+			_close_publish()
+			get_viewport().set_input_as_handled()
+		return
+
 	if _modal != null and _modal.visible:
 		if event.is_action_pressed(&"ui_cancel") or event.is_action_pressed(&"btn_cancel"):
 			_hide_modal()
@@ -1626,6 +2064,8 @@ func _apply_debug_extra() -> void:
 			_remote_base = _remote_base if _remote_base != "" else "https://levels.example.dev"
 			_source.base_url = _remote_base
 			_fallback_to_local("Cannot resolve host (levels.example.dev).")
+		"publish":
+			_apply_publish_capture()
 		"empty":
 			if _search != null:
 				_search.text = "zzzz"
@@ -1650,6 +2090,20 @@ func _apply_online_capture() -> void:
 	})
 	_apply_online_catalog(Model.parse_catalog(raw, _remote_base), _remote_base, "SAMPLE ONLINE")
 	_notify("Sample ONLINE catalog for this capture - no network was used.")
+
+
+## --extra=publish: open the publish form with demo values, nothing is sent.
+func _apply_publish_capture() -> void:
+	_open_publish()
+	_publish_author.text = "yoshi"
+	_publish_desc.text = "Neon paddle duel with a glowing ball, power-ups and local two-player."
+	_publish_category.text = "Arcade"
+	_publish_tags.text = "Arcade, Pong, Two-player"
+	_publish_version.text = "1.0"
+	_publish_url.text = "https://levels.example.dev"
+	_publish_key.text = "ezcode_demo_key"
+	_publish_key.secret = true
+	_update_publish_hint()
 
 
 func _select_index(index: int) -> void:

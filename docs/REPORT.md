@@ -81,3 +81,23 @@ answer key (`docs/JUDGING.md`). Keys live in `.judge_keys/`.
 - Sprite thumbnails and cartridge labels are procedurally drawn.
 - The graph trace evaluates simple expressions; Lua-only expressions show
   verbatim.
+
+## Addendum - menu, online levels and the level server
+
+- **Main menu** (`src/menu/`) is the boot scene: Create, Online Play,
+  Online Co-op, Online Levels, Settings, Quit. Online Play and Co-op share a
+  real ENet LAN lobby (roster, ready, start); game-state sync is not
+  implemented, and the UI says so.
+- **Online Levels** (`src/online/`) browses a bundled catalog and an optional
+  HTTP source (`EZCODE_LEVELS_URL` or `[online] catalog_url` in
+  `user://online_levels.cfg`), installs levels through the project store,
+  and can publish the current project to a server with an API key.
+- **Level server** (`server/`): a dependency-free Python API for
+  self-hosters - catalog, payload download, publish, likes, delete - with
+  file storage, Docker, tests and a GitHub Action. Self-hosting is intended,
+  since players share servers on forums.
+- **Static mirror** (`web/`): a Pages-deployable catalog built from level
+  folders by a GitHub Action, for read-only sharing.
+- **Settings** (P1): UI scale, Wide/Compact layout, input mode, remappable
+  actions, and controller/keyboard glyphs that follow connected devices and
+  the actual bindings.
