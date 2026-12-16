@@ -101,3 +101,9 @@ answer key (`docs/JUDGING.md`). Keys live in `.judge_keys/`.
 - **Settings** (P1): UI scale, Wide/Compact layout, input mode, remappable
   actions, and controller/keyboard glyphs that follow connected devices and
   the actual bindings.
+
+## AI disclosure
+
+This project was made mostly with AI. I have NOT read the code or the
+package - I am not a professional programmer. I only came up with the idea,
+and I playtest a lot to make sure the quality is acceptable.

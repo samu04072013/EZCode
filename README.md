@@ -12,6 +12,12 @@ Think SmileBASIC 4's immediacy and PICO-8's tight Lua workflow, with a
 modern 10-foot editor, a visual logic graph, pixel-art and chiptune tools,
 and project storage.
 
+## AI disclosure
+
+This project was made mostly with AI. I have **NOT** read the code or the
+package - I am not a professional programmer. I only came up with the idea,
+and I playtest a lot to make sure the quality is acceptable.
+
 ## Runs today
 
 ```bash
