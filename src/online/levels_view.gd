@@ -14,6 +14,7 @@ const Model := preload("res://src/online/levels_model.gd")
 const StateScript := preload("res://src/online/levels_state.gd")
 const InstallerScript := preload("res://src/online/level_installer.gd")
 const SourceScript := preload("res://src/online/levels_source.gd")
+const SourceSetScript := preload("res://src/online/levels_source_set.gd")
 const PublisherScript := preload("res://src/online/levels_publisher.gd")
 const ThumbScript := preload("res://src/online/level_thumb.gd")
 const UiKit := preload("res://src/ui/ui_kit.gd")
@@ -31,6 +32,10 @@ var _state
 var _installer
 var _source
 var _publisher
+var _hub
+var _sources: Array = []
+var _source_statuses := {}
+var _code_lookup_seq := 0
 
 var _source_mode := "local"
 var _remote_base := ""
@@ -57,6 +62,7 @@ var _download_started_ms := 0
 
 # Chrome ---------------------------------------------------------------------
 var _search: LineEdit
+var _code_search: LineEdit
 var _sort_buttons := {}
 var _category_button: MenuButton
 var _category_popup: PopupMenu
@@ -81,6 +87,8 @@ var _tags: HFlowContainer
 var _stat_values := {}
 var _contents: Label
 var _installed_path: Label
+var _copy_local_btn: Button
+var _origin_note: Label
 var _install_btn: Button
 var _play_btn: Button
 var _remove_btn: Button
@@ -119,6 +127,10 @@ var _publish_status: Label
 var _publish_btn: Button
 var _publish_cancel: Button
 var _publish_play: Button
+var _publish_share_panel: PanelContainer
+var _publish_share_code: Label
+var _publish_share_server: Label
+var _publish_share_copy: Button
 var _publish_id_edited := false
 var _publish_syncing_id := false
 var _publish_busy := false
@@ -128,12 +140,12 @@ var _publish_open_btn: Button
 # Server URL modal -----------------------------------------------------------
 var _server_btn: Button
 var _server_modal: Control
-var _server_url: LineEdit
-var _server_status: Label
-var _server_test_btn: Button
 var _server_save_btn: Button
 var _server_cancel_btn: Button
 var _server_test_seq := 0
+var _editor_list: VBoxContainer
+var _editor_hint: Label
+var _editor_rows: Array = []
 
 
 func _ready() -> void:
@@ -144,9 +156,11 @@ func _ready() -> void:
 	_installer = InstallerScript.new(App.io, _state)
 	_local_catalog = Model.load_catalog()
 	_catalog = _local_catalog
-	_remote_base = SourceScript.configured_url(_state.path)
+	_sources = SourceScript.load_sources(_state.path)
+	_remote_base = str(_sources[0].get("url", "")) if not _sources.is_empty() else ""
 	_source = SourceScript.new(_remote_base, _make_http_fetcher())
 	_source.payload_fetcher = _make_http_payload_fetcher()
+	_hub = SourceSetScript.new(_sources, _make_http_fetcher())
 	_publisher = PublisherScript.new(_remote_base, _make_http_uploader())
 	_build()
 	_refresh_categories()
@@ -351,6 +365,15 @@ func _build_filter_bar() -> Control:
 	_category_popup.id_pressed.connect(_on_category_pressed)
 	row.add_child(_category_button)
 
+	_code_search = LineEdit.new()
+	_code_search.placeholder_text = "CODE  EZ-....-...."
+	_code_search.custom_minimum_size = Vector2(190, 38)
+	_code_search.max_length = 24
+	_code_search.tooltip_text = "Enter a share code to find a level on your servers"
+	_code_search.add_theme_color_override("font_placeholder_color", ThemeFactory.TEXT_DIM)
+	_code_search.text_submitted.connect(func(text: String) -> void: _lookup_code(text))
+	row.add_child(_code_search)
+
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
@@ -465,7 +488,7 @@ func _build_detail_panel() -> Control:
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 2)
 	col.add_child(grid)
-	for spec in [["likes", "LIKES"], ["size", "SIZE"], ["version", "VERSION"], ["updated", "UPDATED"]]:
+	for spec in [["likes", "LIKES"], ["size", "SIZE"], ["version", "VERSION"], ["updated", "UPDATED"], ["code", "CODE"]]:
 		_stat(grid, String(spec[0]), String(spec[1]))
 
 	col.add_child(HSeparator.new())
@@ -520,6 +543,22 @@ func _build_detail_panel() -> Control:
 	_installed_path = _label("", "MonoSmall", 11)
 	_installed_path.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	col.add_child(_installed_path)
+
+	# Only for levels installed from a source: make a local copy first.
+	var copy_row := HBoxContainer.new()
+	copy_row.add_theme_constant_override("separation", 8)
+	col.add_child(copy_row)
+	_copy_local_btn = Button.new()
+	_copy_local_btn.text = "COPY TO LOCAL"
+	_copy_local_btn.theme_type_variation = "GhostButton"
+	_copy_local_btn.custom_minimum_size = Vector2(130, 30)
+	_copy_local_btn.tooltip_text = "Duplicate this online level as your own project so you can republish it"
+	_copy_local_btn.pressed.connect(_copy_selected_to_local)
+	_copy_local_btn.visible = false
+	copy_row.add_child(_copy_local_btn)
+	_origin_note = _label("", "Faint", 11)
+	_origin_note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	copy_row.add_child(_origin_note)
 
 	_download_panel = _build_download_panel()
 	_download_panel.visible = false
@@ -692,23 +731,58 @@ func _build_row(level: Dictionary) -> Button:
 	badge.add_theme_color_override("font_color", ThemeFactory.MINT)
 	row.add_child(badge)
 
+	var source_label := str(level.get("source_label", "LOCAL")).to_upper()
+	var source_badge := _label(source_label, "MonoSmall", 11)
+	source_badge.custom_minimum_size = Vector2(74, 0)
+	source_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	source_badge.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	source_badge.add_theme_color_override("font_color",
+		ThemeFactory.CYAN if level.has("source_label") else ThemeFactory.TEXT_FAINT)
+	row.add_child(source_badge)
+
 	_ignore_mouse_children(b)
 	return b
 
 
+## Friendly state when the active catalog has nothing to show.
 func _empty_hint() -> Control:
+	var title_text := "No levels match"
+	var sub_text := "Try another search or category. B clears the search."
+	if _query == "" and _category == Model.ALL_CATEGORIES:
+		if _source_mode == "online":
+			if _sources.is_empty():
+				title_text = "No server sources yet"
+				sub_text = "Open SOURCES in the header to add a server."
+			elif _all_sources_empty():
+				title_text = "No levels on your servers yet"
+				sub_text = "The servers are online but their catalogs are empty. Add a level or check SOURCES."
+			else:
+				title_text = "No levels from your sources"
+				sub_text = "Check SOURCES, or switch to LOCAL for the bundled catalog."
+		else:
+			title_text = "No levels yet"
+			sub_text = "Install a level or switch to ONLINE."
 	var center := CenterContainer.new()
 	center.custom_minimum_size = Vector2(0, 120)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 2)
 	center.add_child(col)
-	var title := _label("No levels match", "Dim", 15)
+	var title := _label(title_text, "Dim", 15)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(title)
-	var sub := _label("Try another search or category. B clears the search.", "Faint", 12)
+	var sub := _label(sub_text, "Faint", 12)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(sub)
 	return center
+
+
+func _all_sources_empty() -> bool:
+	if _sources.is_empty() or _source_statuses.is_empty():
+		return false
+	for url in _source_statuses:
+		if str(_source_statuses[url].get("status", "")) != "empty":
+			return false
+	return true
 
 
 func _refresh_list() -> void:
@@ -816,8 +890,11 @@ func _refresh_detail() -> void:
 	var category := String(level.get("category", ""))
 	_hero.setup(level, true)
 	_detail_title.text = String(level.get("title", ""))
-	_detail_author.text = "by %s  ·  %s%s" % [str(level.get("author", "")), category,
-		"  ·  WEB" if _is_remote_level(level) else ""]
+	var origin_label := ""
+	if level.has("source_label"):
+		origin_label = "  ·  FROM %s" % str(level.get("source_label", "")).to_upper()
+	_detail_author.text = "by %s  ·  %s%s%s" % [str(level.get("author", "")), category,
+		"  ·  WEB" if _is_remote_level(level) else "", origin_label]
 
 	var installed: bool = _state != null and _state.is_installed(id)
 	_detail_badge.text = "● INSTALLED" if installed else "● NOT INSTALLED"
@@ -834,6 +911,7 @@ func _refresh_detail() -> void:
 	_stat_values["size"].text = Model.fmt_size(int(level.get("size_kb", 1)))
 	_stat_values["version"].text = "v" + String(level.get("version", "1.0"))
 	_stat_values["updated"].text = Model.fmt_date(String(level.get("updated", "")))
+	_stat_values["code"].text = Model.share_code(id)
 
 	_contents.text = _contents_for(level)
 
@@ -850,6 +928,17 @@ func _refresh_detail() -> void:
 	_install_btn.text = "INSTALLED" if installed else "INSTALL"
 	_play_btn.disabled = not installed
 	_remove_btn.disabled = not installed
+
+	# Origin: installed from a source -> show where it came from and offer a
+	# local copy (publishing an online level directly is refused).
+	var origin: Dictionary = _state.origin_for(id) if _state != null else {}
+	var is_online_copy := installed and not origin.is_empty()
+	_copy_local_btn.visible = is_online_copy
+	if is_online_copy:
+		_origin_note.text = "online copy from %s" % _host_of(str(origin.get("source_url", "")))
+		_origin_note.add_theme_color_override("font_color", ThemeFactory.AMBER)
+	else:
+		_origin_note.text = ""
 
 	var liked: bool = _state != null and _state.is_liked(id)
 	var likes: int = _state.effective_likes(level) if _state != null else int(level.get("likes", 0))
@@ -997,6 +1086,8 @@ func _start_remote_download(level: Dictionary) -> void:
 	var on_done := func(result: Dictionary) -> void:
 		if seq == _download_seq:
 			_on_payload_done(result, level)
+	# Payload URLs belong to the level's own source, not the first server.
+	_source.base_url = str(level.get("source_url", _remote_base))
 	_source.fetch_payload(level, on_progress, on_done)
 
 
@@ -1039,6 +1130,12 @@ func _on_payload_done(result: Dictionary, level: Dictionary) -> void:
 	if bool(install_result.get("ok", false)):
 		_notify("Installed %s from ONLINE → %s" % [
 			str(level.get("title", "")), str(install_result.get("path", "")).get_file()])
+		# Remember where it came from: republishing needs COPY TO LOCAL first.
+		var origin_url := str(level.get("source_url", _remote_base))
+		var level_id := str(level.get("id", ""))
+		if origin_url != "" and level_id != "":
+			_state.set_origin(level_id, origin_url, level_id)
+			_state.save_state()
 	else:
 		_notify("Install failed: %s" % str(install_result.get("error", "unknown")))
 	_contents_cache.erase(str(level.get("id", "")))
@@ -1120,8 +1217,8 @@ func _request_source(mode: String) -> void:
 	if mode == "online":
 		if _remote_loading:
 			return
-		if _remote_base == "":
-			_notify("Set the server URL with EDIT SERVER to go online.")
+		if _sources.is_empty():
+			_notify("Add a server in SOURCES to go online.")
 			_set_source_mode("local")
 			return
 		_start_online_fetch()
@@ -1133,8 +1230,7 @@ func _request_source(mode: String) -> void:
 	_set_source_mode("local")
 	_catalog = _local_catalog
 	_source_error = ""
-	_source_status.text = "● LOCAL"
-	_source_status.add_theme_color_override("font_color", ThemeFactory.TEXT_FAINT)
+	_set_source_status("● LOCAL", ThemeFactory.TEXT_FAINT, "")
 	_offline_chip_label.text = "OFFLINE"
 	_offline_chip_label.add_theme_color_override("font_color", ThemeFactory.AMBER)
 	_refresh_categories()
@@ -1142,44 +1238,108 @@ func _request_source(mode: String) -> void:
 
 
 func _start_online_fetch() -> void:
+	if _sources.is_empty():
+		_notify("Add a server in SOURCES first.")
+		_set_source_mode("local")
+		return
 	_remote_loading = true
 	_source_seq += 1
 	var seq := _source_seq
 	_set_source_mode("online")
-	_source_status.text = "◌ CONNECTING…"
-	_source_status.add_theme_color_override("font_color", ThemeFactory.AMBER)
-	_source_status.tooltip_text = SourceScript.catalog_url(_remote_base)
+	_set_source_status("◌ CONNECTING…", ThemeFactory.AMBER, "")
 	_offline_chip_label.text = "CONNECTING"
 	_offline_chip_label.add_theme_color_override("font_color", ThemeFactory.AMBER)
-	_notify("Fetching catalog from %s …" % _host_of(_remote_base))
-	_source.fetch(func(result: Dictionary) -> void:
+	_notify("Checking %d source(s) …" % _sources.size())
+	_hub.sources = _sources
+	_hub.fetch_all(func(summary: Dictionary) -> void:
 		if seq != _source_seq:
 			return
 		_remote_loading = false
-		if bool(result.get("ok", false)):
-			_apply_online_catalog(result["levels"], _remote_base)
-		else:
-			_fallback_to_local(str(result.get("error", "unknown")))
+		_apply_sources_result(summary)
 	)
 
 
-func _apply_online_catalog(levels: Array, base: String, label := "ONLINE") -> void:
-	if base != "":
-		_remote_base = base.strip_edges().trim_suffix("/")
-		_source.base_url = _remote_base
-	_remote_catalog = levels
-	_catalog = SourceScript.merge_catalogs(_remote_catalog, _local_catalog)
+## Merged catalog from every source. A server that answers with zero levels is
+## EMPTY, never an error; errors only come from unreachable/invalid servers.
+func _apply_sources_result(summary: Dictionary) -> void:
+	_source_statuses = summary.get("statuses", {}) if summary.get("statuses") is Dictionary else {}
+	_remote_catalog = summary.get("levels", [])
+	_catalog = _remote_catalog
 	_source_error = ""
 	_set_source_mode("online")
-	_source_status.text = "● ONLINE · %d" % _remote_catalog.size()
-	_source_status.add_theme_color_override("font_color", ThemeFactory.MINT)
-	_source_status.tooltip_text = _remote_base
 	_offline_chip_label.text = "ONLINE"
 	_offline_chip_label.add_theme_color_override("font_color", ThemeFactory.MINT)
+	var errors := int(summary.get("errors", 0))
+	if bool(summary.get("no_sources", false)):
+		_set_source_status("▲ NO SOURCES", ThemeFactory.RED, "Add a server in SOURCES.")
+	elif errors > 0 and _remote_catalog.is_empty():
+		var first_error := ""
+		for url in _source_statuses:
+			if str(_source_statuses[url].get("status", "")) == "error":
+				first_error = str(_source_statuses[url].get("error", ""))
+				break
+		_fallback_to_local(first_error if first_error != "" else "All servers failed.")
+		return
+	elif _remote_catalog.is_empty():
+		_set_source_status("● ONLINE · EMPTY", ThemeFactory.TEXT_DIM,
+			"The servers answered but have no levels yet.")
+	elif errors > 0:
+		_set_source_status("● ONLINE · %d  ·  ▲ %d" % [_remote_catalog.size(), errors],
+			ThemeFactory.AMBER, _statuses_tooltip())
+	else:
+		_set_source_status("● ONLINE · %d" % _remote_catalog.size(), ThemeFactory.MINT,
+			_statuses_tooltip())
 	_refresh_server_chip()
 	_refresh_categories()
 	_refresh_list()
-	_notify("%s catalog: %d levels" % [label, _remote_catalog.size()])
+
+
+func _set_source_status(text: String, color: Color, tooltip: String) -> void:
+	_source_status.text = text
+	_source_status.add_theme_color_override("font_color", color)
+	_source_status.tooltip_text = tooltip
+
+
+func _statuses_tooltip() -> String:
+	var lines: Array = []
+	for url in _source_statuses:
+		var entry: Dictionary = _source_statuses[url]
+		var state := str(entry.get("status", ""))
+		var text := state.to_upper()
+		if state == "online":
+			text = "ONLINE · %d" % int(entry.get("count", 0))
+		elif state == "error":
+			text = "ERROR · %s" % str(entry.get("error", ""))
+		lines.append("%s: %s" % [str(entry.get("label", url)), text])
+	return "\n".join(PackedStringArray(lines))
+
+
+## Share-code search: checks the loaded catalog, then every source's catalog,
+## then loads the level from <source>/api/levels/<id>.
+func _lookup_code(code: String) -> void:
+	if _hub == null or code.strip_edges() == "":
+		return
+	_code_lookup_seq += 1
+	var seq := _code_lookup_seq
+	_set_source_status("◌ LOOKING UP…", ThemeFactory.AMBER, code)
+	_hub.sources = _sources
+	_hub.lookup_code(code, func(result: Dictionary) -> void:
+		if seq != _code_lookup_seq:
+			return
+		if bool(result.get("ok", false)):
+			var level: Dictionary = result["level"]
+			_set_source_mode("online")
+			_offline_chip_label.text = "ONLINE"
+			_offline_chip_label.add_theme_color_override("font_color", ThemeFactory.MINT)
+			_upsert_level(level)
+			var canonical := Model.share_code(str(level.get("id", "")))
+			_set_source_status("● FOUND · %s" % canonical, ThemeFactory.MINT,
+				str(result.get("source_url", "")))
+			_notify("Found %s on %s" % [canonical, _host_of(str(result.get("source_url", "")))])
+		else:
+			_set_source_status("▲ CODE NOT FOUND", ThemeFactory.RED, str(result.get("error", "")))
+			_notify(str(result.get("error", "No level found.")))
+	)
 
 
 ## Any failure (bad URL, 404, malformed JSON, no network, timeout) lands here:
@@ -1210,9 +1370,9 @@ func _update_source_ui() -> void:
 	_set_source_mode(_source_mode)
 	var online: Button = _source_buttons.get("online")
 	if online != null:
-		online.disabled = _remote_base == ""
-		online.tooltip_text = ("Fetch the catalog from %s" % _remote_base) if _remote_base != "" \
-			else "Set the server URL with EDIT SERVER first"
+		online.disabled = _sources.is_empty()
+		online.tooltip_text = ("Fetch the catalog from %d source(s)" % _sources.size()) if not _sources.is_empty() \
+			else "Add a server in SOURCES first"
 	var local: Button = _source_buttons.get("local")
 	if local != null:
 		local.tooltip_text = "Use the bundled offline catalog"
@@ -1621,6 +1781,32 @@ func _build_publish_modal() -> void:
 	_publish_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_publish_status)
 
+	_publish_share_panel = PanelContainer.new()
+	_publish_share_panel.theme_type_variation = "Raised"
+	_publish_share_panel.visible = false
+	col.add_child(_publish_share_panel)
+	var share_col := VBoxContainer.new()
+	share_col.add_theme_constant_override("separation", 3)
+	_publish_share_panel.add_child(share_col)
+	var share_tag := _label("LEVEL UPLOADED · SHARE THIS CODE", "SectionLabel", 11)
+	share_tag.add_theme_color_override("font_color", ThemeFactory.MINT)
+	share_col.add_child(share_tag)
+	_publish_share_code = _label("EZ-....-....", "Mono", 22)
+	_publish_share_code.add_theme_color_override("font_color", ThemeFactory.MINT)
+	share_col.add_child(_publish_share_code)
+	var share_row := HBoxContainer.new()
+	share_row.add_theme_constant_override("separation", 8)
+	share_col.add_child(share_row)
+	_publish_share_server = _label("", "MonoSmall", 11)
+	_publish_share_server.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_publish_share_server.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	share_row.add_child(_publish_share_server)
+	_publish_share_copy = Button.new()
+	_publish_share_copy.text = "COPY"
+	_publish_share_copy.theme_type_variation = "GhostButton"
+	_publish_share_copy.pressed.connect(_copy_share_text)
+	share_row.add_child(_publish_share_copy)
+
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	row.alignment = BoxContainer.ALIGNMENT_END
@@ -1673,6 +1859,15 @@ func _form_field(parent: Control, title: String, placeholder := "", secret := fa
 func _open_publish() -> void:
 	if _publish_modal == null:
 		return
+	# Installed online levels may not be republished as-is.
+	var blocking: Dictionary = _origin_for_publish()
+	if not blocking.is_empty():
+		_show_modal("Can't republish an online level",
+			"\"%s\" was installed from %s. Copy it to local first to make it your own, then publish." % [
+				App.project.project_name if App.project != null else blocking.get("id", ""),
+				_host_of(str(blocking.get("source_url", "")))],
+			"COPY TO LOCAL", Callable(self, "_copy_current_to_local"))
+		return
 	var cfg := PublisherScript.read_config(_state.path)
 	var project_name := App.project.project_name if App.project != null else "Untitled"
 	_publish_title.text = project_name
@@ -1705,6 +1900,64 @@ func _close_publish() -> void:
 		(_rows[_selected_id] as Control).grab_focus()
 	elif _search != null:
 		_search.grab_focus()
+
+
+# --------------------------------------------------------------------------
+# Origins: republish guard + copy to local
+# --------------------------------------------------------------------------
+
+## Origin of the currently open project (by path), {} when it is a plain
+## local project.
+func _origin_for_publish() -> Dictionary:
+	if _state == null or App.current_path == "":
+		return {}
+	return _state.origin_for_path(App.current_path)
+
+
+func _copy_current_to_local() -> void:
+	var origin: Dictionary = _origin_for_publish()
+	if origin.is_empty():
+		_notify("This project is not an installed online level.")
+		return
+	_copy_origin_to_local(origin)
+
+
+func _copy_selected_to_local() -> void:
+	var level := _selected_level()
+	if level.is_empty():
+		return
+	var id := str(level.get("id", ""))
+	var origin: Dictionary = _state.origin_for(id) if _state != null else {}
+	if origin.is_empty():
+		_notify("This level is not an online copy.")
+		return
+	origin["id"] = id
+	_copy_origin_to_local(origin)
+
+
+func _copy_origin_to_local(origin: Dictionary) -> void:
+	var result: Dictionary = _installer.copy_to_local(str(origin.get("id", "")))
+	if not bool(result.get("ok", false)):
+		_notify("Copy failed: %s" % str(result.get("error", "unknown")))
+		return
+	var new_path := str(result.get("path", ""))
+	_notify("Copied to %s - you can publish it now." % new_path.get_file())
+	App.load_path(new_path)
+	_refresh_list()
+
+
+## Adds a server to SOURCES when publishing to a URL that is not listed yet.
+func _ensure_source(url: String) -> void:
+	var clean := SourceScript.normalize_base(url)
+	if clean == "":
+		return
+	for source in _sources:
+		if str(source.get("url", "")) == clean:
+			return
+	_sources.append({"label": SourceScript.label_for_url(clean), "url": clean})
+	SourceScript.save_sources(_state.path, _sources)
+	_hub.sources = _sources
+	_refresh_server_chip()
 
 
 func _on_publish_title_changed(text: String) -> void:
@@ -1760,6 +2013,7 @@ func _publish_submit() -> void:
 	_source.base_url = url
 	_update_source_ui()
 	_refresh_server_chip()
+	_ensure_source(url)
 
 	_publish_busy = true
 	_publish_btn.disabled = true
@@ -1821,11 +2075,26 @@ func _on_publish_done(result: Dictionary, meta: Dictionary, bytes: PackedByteArr
 		"updated": Time.get_date_string_from_system(),
 		"version": str(meta["version"]).strip_edges(),
 		"payload": SourceScript.resolve_payload(_remote_base, "levels/%s.ezp" % id),
+		"source_url": _remote_base,
+		"source_label": SourceScript.label_for_url(_remote_base),
 	})
 	_publish_play.visible = true
 	_publish_play.text = "PLAY %s" % id
+	_publish_share_panel.visible = true
+	_publish_share_code.text = Model.share_code(id)
+	_publish_share_server.text = _remote_base if _remote_base != "" else "local project"
+	_publish_share_server.tooltip_text = _publish_share_server.text
 	_wire_publish_focus()
 	_publish_play.grab_focus()
+
+
+## Copies the code (and the server URL, so it can be posted on a forum).
+func _copy_share_text() -> void:
+	var code := _publish_share_code.text
+	var server := _publish_share_server.text
+	var text := code if server == "" or server == "local project" else "%s  ·  %s" % [code, server]
+	DisplayServer.clipboard_set(text)
+	_set_publish_status("Copied %s" % text, "ok")
 
 
 func _publish_play_level() -> void:
@@ -1849,11 +2118,12 @@ func _upsert_level(entry: Dictionary) -> void:
 			break
 	if not replaced:
 		_remote_catalog.append(entry)
-	_catalog = SourceScript.merge_catalogs(_remote_catalog, _local_catalog)
-	_refresh_categories()
-	_refresh_list()
-	_selected_id = id
-	_refresh_detail()
+	if _source_mode == "online":
+		_catalog = _remote_catalog
+		_refresh_categories()
+		_refresh_list()
+		_selected_id = id
+		_refresh_detail()
 
 
 func _set_publish_status(text: String, tone := "dim") -> void:
@@ -2078,9 +2348,12 @@ func _apply_debug_extra() -> void:
 			_fallback_to_local("Cannot resolve host (levels.example.dev).")
 		"publish":
 			_apply_publish_capture()
-		"server_url":
-			_open_server_modal()
-			_server_url.text = "https://levels.example.dev"
+		"sources", "server_url":
+			_apply_sources_capture()
+		"empty_server":
+			_apply_empty_server_capture()
+		"share_code":
+			_apply_share_capture()
 		"empty":
 			if _search != null:
 				_search.text = "zzzz"
@@ -2090,6 +2363,8 @@ func _apply_debug_extra() -> void:
 ## --extra=online: the ONLINE source state with sample data, no network.
 func _apply_online_capture() -> void:
 	_remote_base = _remote_base if _remote_base != "" else "https://levels.example.dev"
+	_sources = [{"label": "Community", "url": _remote_base}]
+	_hub.sources = _sources
 	_source.base_url = _remote_base
 	var raw: Array = []
 	for level in _local_catalog:
@@ -2103,8 +2378,57 @@ func _apply_online_capture() -> void:
 		"tags": ["Puzzle", "Space", "Cozy"], "likes": 88, "size_kb": 3,
 		"updated": "2026-12-01", "version": "0.4",
 	})
-	_apply_online_catalog(Model.parse_catalog(raw, _remote_base), _remote_base, "SAMPLE ONLINE")
+	var levels := Model.parse_catalog(raw, _remote_base)
+	_apply_sources_result({
+		"levels": levels,
+		"statuses": {_remote_base: {"label": "Community", "status": "online",
+			"count": levels.size(), "error": ""}},
+		"online": 1, "empty": 0, "errors": 0, "no_sources": false, "all_empty": false,
+	})
 	_notify("Sample ONLINE catalog for this capture - no network was used.")
+
+
+## --extra=sources: the SOURCES manager with one of each status.
+func _apply_sources_capture() -> void:
+	_sources = [
+		{"label": "Community", "url": "https://levels.example.dev"},
+		{"label": "Club", "url": "http://10.0.0.4:8080"},
+		{"label": "USB stick", "url": "/media/usb/levels"},
+	]
+	_source_statuses = {
+		"https://levels.example.dev": {"label": "Community", "status": "online", "count": 12, "error": ""},
+		"http://10.0.0.4:8080": {"label": "Club", "status": "empty", "count": 0, "error": ""},
+		"/media/usb/levels": {"label": "USB stick", "status": "error", "count": 0, "error": "Cannot connect"},
+	}
+	_remote_base = "https://levels.example.dev"
+	_refresh_server_chip()
+	_open_server_modal()
+
+
+## --extra=empty_server: an ONLINE source that answers with zero levels.
+func _apply_empty_server_capture() -> void:
+	_sources = [{"label": "Test Server", "url": "https://empty.example"}]
+	_hub.sources = _sources
+	_hub.fetcher = func(_url: String, done: Callable) -> void:
+		done.call({"ok": true, "status": 200, "body": "{\"levels\": []}"})
+	_remote_base = "https://empty.example"
+	_refresh_server_chip()
+	_start_online_fetch()
+
+
+## --extra=share_code: the post-publish sharing panel with sample data.
+func _apply_share_capture() -> void:
+	_open_publish()
+	var id := "neon_runner"
+	_published_id = id
+	_publish_share_panel.visible = true
+	_publish_share_code.text = Model.share_code(id)
+	_publish_share_server.text = "https://levels.example.dev"
+	_publish_share_server.tooltip_text = _publish_share_server.text
+	_publish_play.visible = true
+	_publish_play.text = "PLAY %s" % id
+	_set_publish_status("Published %s · installed locally · PLAY is ready." % id, "ok")
+	_wire_publish_focus()
 
 
 ## --extra=publish: open the publish form with demo values, nothing is sent.
@@ -2212,35 +2536,41 @@ func _build_server_modal() -> void:
 
 	var card := PanelContainer.new()
 	card.theme_type_variation = "Card"
-	card.custom_minimum_size = Vector2(560, 0)
+	card.custom_minimum_size = Vector2(760, 0)
 	center.add_child(card)
 
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
 	card.add_child(col)
 
-	col.add_child(UiKit.section_header("Server", ThemeFactory.CYAN))
+	col.add_child(UiKit.section_header("Sources", ThemeFactory.CYAN))
 
-	var hint := _label("The catalog is fetched from <url>/catalog.json. Use an http(s) URL or a local path (res://, user:// or /path).", "Faint", 12)
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(hint)
+	_editor_hint = _label("Levels from every source are merged. An empty catalog is EMPTY, not an error. Use http(s):// URLs or local paths.", "Faint", 12)
+	_editor_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_editor_hint)
 
-	_server_url = _form_field(col, "SERVER URL", "https://levels.example.dev  ·  /path/to/catalog")
-
-	_server_status = _label("", "Dim", 12)
-	_server_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(_server_status)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 250)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	col.add_child(scroll)
+	_editor_list = VBoxContainer.new()
+	_editor_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_editor_list.add_theme_constant_override("separation", 6)
+	scroll.add_child(_editor_list)
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	row.alignment = BoxContainer.ALIGNMENT_END
 	col.add_child(row)
 
-	_server_test_btn = Button.new()
-	_server_test_btn.text = "TEST CONNECTION"
-	_server_test_btn.theme_type_variation = "GhostButton"
-	_server_test_btn.pressed.connect(_test_server_connection)
-	row.add_child(_server_test_btn)
+	var add_btn := Button.new()
+	add_btn.text = "+ ADD SOURCE"
+	add_btn.theme_type_variation = "GhostButton"
+	add_btn.pressed.connect(_add_editor_row)
+	row.add_child(add_btn)
+
+	var row_spacer := Control.new()
+	row_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(row_spacer)
 
 	_server_cancel_btn = Button.new()
 	_server_cancel_btn.text = "CANCEL"
@@ -2252,20 +2582,30 @@ func _build_server_modal() -> void:
 	_server_save_btn.text = "SAVE"
 	_server_save_btn.theme_type_variation = "PrimaryButton"
 	_server_save_btn.custom_minimum_size = Vector2(100, 34)
-	_server_save_btn.pressed.connect(_save_server_url)
+	_server_save_btn.pressed.connect(_save_sources_from_editor)
 	row.add_child(_server_save_btn)
 
 
 func _open_server_modal() -> void:
 	if _server_modal == null:
 		return
-	_server_url.text = _remote_base
-	_server_status.text = ""
-	_server_status.remove_theme_color_override("font_color")
+	_editor_hint.text = "Levels from every source are merged. An empty catalog is EMPTY, not an error. Use http(s):// URLs or local paths."
+	_editor_hint.add_theme_color_override("font_color", ThemeFactory.TEXT_FAINT)
+	_editor_rows.clear()
+	for source in _sources:
+		var url := str(source.get("url", ""))
+		var status: Dictionary = _source_statuses.get(url, {}) if _source_statuses.get(url) is Dictionary else {}
+		_editor_rows.append({
+			"label": str(source.get("label", "")),
+			"url": url,
+			"status": _status_text(status),
+			"tone": _status_tone(status),
+		})
+	if _editor_rows.is_empty():
+		_editor_rows.append({"label": "", "url": "", "status": "", "tone": "dim"})
+	_rebuild_editor_rows()
 	_server_modal.visible = true
 	_wire_server_focus()
-	_server_url.grab_focus()
-	_server_url.select_all()
 
 
 func _close_server_modal() -> void:
@@ -2275,78 +2615,220 @@ func _close_server_modal() -> void:
 		_server_btn.grab_focus()
 
 
-## Persists the URL (the same [online] catalog_url the source reads) and
-## refreshes the source immediately.
-func _save_server_url() -> void:
-	var url := SourceScript.normalize_base(_server_url.text)
-	if url != "" and not SourceScript.is_valid_base(url):
-		_set_server_status("Must be http(s):// with a host, or a local path (res://, user://, /path).", "error")
+# --------------------------------------------------------------------------
+# Source rows
+# --------------------------------------------------------------------------
+
+func _rebuild_editor_rows() -> void:
+	if _editor_list == null:
 		return
-	var err := PublisherScript.save_config(_state.path, {"catalog_url": url})
+	for child in _editor_list.get_children():
+		_editor_list.remove_child(child)
+		child.queue_free()
+	for i in _editor_rows.size():
+		_editor_list.add_child(_editor_row(i))
+	_wire_server_focus()
+
+
+func _editor_row(index: int) -> Control:
+	var entry: Dictionary = _editor_rows[index]
+	var panel := PanelContainer.new()
+	panel.theme_type_variation = "Raised"
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 3)
+	panel.add_child(box)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	box.add_child(row)
+
+	var label_edit := _line_edit("Label")
+	label_edit.text = str(entry["label"])
+	label_edit.custom_minimum_size = Vector2(120, 30)
+	label_edit.text_changed.connect(func(text: String) -> void:
+		if index < _editor_rows.size():
+			_editor_rows[index]["label"] = text)
+	row.add_child(label_edit)
+
+	var url_edit := _line_edit("https://host  ·  /path/to/catalog")
+	url_edit.text = str(entry["url"])
+	url_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	url_edit.custom_minimum_size = Vector2(260, 30)
+	url_edit.text_changed.connect(func(text: String) -> void:
+		if index < _editor_rows.size():
+			_editor_rows[index]["url"] = text)
+	row.add_child(url_edit)
+
+	row.add_child(_mini_button("TEST", func() -> void: _test_editor_source(index)))
+	row.add_child(_mini_button("↑", func() -> void: _move_editor_row(index, -1)))
+	row.add_child(_mini_button("↓", func() -> void: _move_editor_row(index, 1)))
+	row.add_child(_mini_button("✕", func() -> void: _remove_editor_row(index)))
+
+	var status := _label(str(entry["status"]), "MonoSmall", 11)
+	status.add_theme_color_override("font_color", _tone_color(str(entry["tone"])))
+	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	box.add_child(status)
+	return panel
+
+
+func _mini_button(text: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.theme_type_variation = "GhostButton"
+	button.custom_minimum_size = Vector2(44, 30)
+	button.pressed.connect(action)
+	return button
+
+
+func _add_editor_row() -> void:
+	_editor_rows.append({"label": "", "url": "", "status": "", "tone": "dim"})
+	_rebuild_editor_rows()
+
+
+func _remove_editor_row(index: int) -> void:
+	if index < 0 or index >= _editor_rows.size():
+		return
+	_editor_rows.remove_at(index)
+	if _editor_rows.is_empty():
+		_editor_rows.append({"label": "", "url": "", "status": "", "tone": "dim"})
+	_rebuild_editor_rows()
+
+
+func _move_editor_row(index: int, delta: int) -> void:
+	var target := index + delta
+	if index < 0 or index >= _editor_rows.size() or target < 0 or target >= _editor_rows.size():
+		return
+	var item: Dictionary = _editor_rows[index]
+	_editor_rows[index] = _editor_rows[target]
+	_editor_rows[target] = item
+	_rebuild_editor_rows()
+
+
+func _test_editor_source(index: int) -> void:
+	if index < 0 or index >= _editor_rows.size():
+		return
+	var url := SourceScript.normalize_base(str(_editor_rows[index]["url"]))
+	if url == "" or not SourceScript.is_valid_base(url):
+		_editor_rows[index]["status"] = "Enter a valid http(s) URL or local path."
+		_editor_rows[index]["tone"] = "error"
+		_rebuild_editor_rows()
+		return
+	_editor_rows[index]["status"] = "Testing %s …" % url
+	_editor_rows[index]["tone"] = "amber"
+	_rebuild_editor_rows()
+	_server_test_seq += 1
+	var seq := _server_test_seq
+	_hub.sources = _sources
+	_hub.test_source(url, func(result: Dictionary) -> void:
+		if seq != _server_test_seq:
+			return
+		# Rows may have been rebuilt meanwhile: match by URL, not index.
+		for i in _editor_rows.size():
+			if SourceScript.normalize_base(str(_editor_rows[i]["url"])) == url:
+				_editor_rows[i]["status"] = _status_text(result)
+				_editor_rows[i]["tone"] = _status_tone(result)
+				break
+		_rebuild_editor_rows())
+
+
+func _status_text(status: Dictionary) -> String:
+	match str(status.get("status", "")):
+		"online":
+			return "ONLINE · %d levels" % int(status.get("count", 0))
+		"empty":
+			return "EMPTY · no levels on this server yet"
+		"error":
+			return "ERROR · %s" % str(status.get("error", "unreachable"))
+	return ""
+
+
+func _status_tone(status: Dictionary) -> String:
+	match str(status.get("status", "")):
+		"online":
+			return "ok"
+		"empty":
+			return "dim"
+		"error":
+			return "error"
+	return "dim"
+
+
+func _tone_color(tone: String) -> Color:
+	match tone:
+		"ok":
+			return ThemeFactory.MINT
+		"error":
+			return ThemeFactory.RED
+		"amber":
+			return ThemeFactory.AMBER
+	return ThemeFactory.TEXT_DIM
+
+
+## Persists the list (the same [online] servers / catalog_url the source
+## reads) and refreshes the catalog immediately.
+func _save_sources_from_editor() -> void:
+	var list: Array = []
+	for entry in _editor_rows:
+		var url := SourceScript.normalize_base(str(entry["url"]))
+		if url == "":
+			continue
+		if not SourceScript.is_valid_base(url):
+			_editor_hint.text = "Fix this URL first: %s" % url
+			_editor_hint.add_theme_color_override("font_color", ThemeFactory.RED)
+			return
+		var label := str(entry["label"]).strip_edges()
+		if label == "":
+			label = SourceScript.label_for_url(url)
+		list.append({"label": label, "url": url})
+	var err := SourceScript.save_sources(_state.path, list)
 	if err != OK:
-		_set_server_status("Could not save the URL (%s)." % error_string(err), "error")
+		_editor_hint.text = "Could not save sources (%s)." % error_string(err)
+		_editor_hint.add_theme_color_override("font_color", ThemeFactory.RED)
 		return
-	_remote_base = url
-	_source.base_url = url
-	_refresh_server_chip()
+	_sources = SourceScript.parse_sources(list)
+	_hub.sources = _sources
+	_remote_base = str(_sources[0].get("url", "")) if not _sources.is_empty() else ""
+	_source.base_url = _remote_base
 	_close_server_modal()
-	_notify("Server %s" % ("cleared." if url == "" else "set to " + url))
-	if url == "":
+	_notify("%d source(s) saved." % _sources.size())
+	if _sources.is_empty():
 		_request_source("local")
 	else:
 		_start_online_fetch()
 
 
-func _test_server_connection() -> void:
-	var url := SourceScript.normalize_base(_server_url.text)
-	if url == "" or not SourceScript.is_valid_base(url):
-		_set_server_status("Enter a valid http(s) URL or local path first.", "error")
-		return
-	_server_test_seq += 1
-	var seq := _server_test_seq
-	_set_server_status("Testing %s …" % url, "amber")
-	var probe := SourceScript.new(url, _make_http_fetcher())
-	probe.fetch(func(result: Dictionary) -> void:
-		if seq != _server_test_seq:
-			return
-		if bool(result.get("ok", false)):
-			_set_server_status("ONLINE · %d levels" % (result["levels"] as Array).size(), "ok")
-		else:
-			_set_server_status(str(result.get("error", "Connection failed.")), "error")
-	)
-
-
-func _set_server_status(text: String, tone := "dim") -> void:
-	if _server_status == null:
-		return
-	_server_status.text = text
-	var color := ThemeFactory.TEXT_DIM
-	match tone:
-		"ok":
-			color = ThemeFactory.MINT
-		"error":
-			color = ThemeFactory.RED
-		"amber":
-			color = ThemeFactory.AMBER
-	_server_status.add_theme_color_override("font_color", color)
-
-
 func _wire_server_focus() -> void:
-	var ring: Array[Control] = [_server_url, _server_test_btn, _server_cancel_btn, _server_save_btn]
+	if _server_modal == null or not is_inside_tree():
+		return
+	var ring: Array[Control] = []
+	_collect_focusables(_server_modal, ring)
 	for i in ring.size():
 		ring[i].focus_next = ring[i].get_path_to(ring[(i + 1) % ring.size()])
 		ring[i].focus_previous = ring[i].get_path_to(ring[(i - 1 + ring.size()) % ring.size()])
 
 
+func _collect_focusables(node: Node, out: Array[Control]) -> void:
+	if node is Control:
+		var control := node as Control
+		if control.visible and control.focus_mode != Control.FOCUS_NONE:
+			out.append(control)
+	for child in node.get_children():
+		_collect_focusables(child, out)
+
+
 func _refresh_server_chip() -> void:
 	if _server_btn == null:
 		return
-	if _remote_base == "":
+	if _sources.is_empty():
 		_server_btn.text = "SERVER · not set"
-		_server_btn.tooltip_text = "No server URL - click to add one"
-	elif SourceScript.is_local_base(_remote_base):
-		_server_btn.text = "SERVER · %s" % _remote_base
-		_server_btn.tooltip_text = "Local catalog path: %s (click to edit)" % _remote_base
-	else:
-		_server_btn.text = "SERVER · %s" % _host_of(_remote_base)
-		_server_btn.tooltip_text = "%s (click to edit)" % _remote_base
+		_server_btn.tooltip_text = "No server sources - click to add one"
+		return
+	var labels: Array = []
+	for source in _sources:
+		labels.append("%s (%s)" % [str(source.get("label", "")), str(source.get("url", ""))])
+	var first := str(_sources[0].get("url", ""))
+	var shown := first if SourceScript.is_local_base(first) else _host_of(first)
+	if _sources.size() > 1:
+		shown += " +%d" % (_sources.size() - 1)
+	_server_btn.text = "SERVER · %s" % shown
+	_server_btn.tooltip_text = "Manage level sources:\n" + "\n".join(PackedStringArray(labels))

@@ -226,6 +226,55 @@ static func fmt_tags(tags: Array, limit := 0) -> String:
 	return " · ".join(PackedStringArray(shown))
 
 
+# --------------------------------------------------------------------------
+# Share codes (Mario Maker style)
+# --------------------------------------------------------------------------
+
+const CODE_ALPHABET := "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+
+## Deterministic short code for a level id: EZ-XXXX-XXXX. Not reversible - a
+## client looks the code up on the level's server.
+static func share_code(id: String) -> String:
+	var clean := id.strip_edges()
+	if clean == "":
+		clean = "level"
+	var a := _fnv1a(clean)
+	var b := _fnv1a(clean + "#ezcode")
+	return "EZ-%s-%s" % [_code_group(a), _code_group(b)]
+
+
+## Accepts "ez 4f7k 2m9q", "EZ-4F7K-2M9Q", ... and returns the canonical code,
+## or "" when it is not eight usable characters.
+static func normalize_share_code(text: String) -> String:
+	var raw := ""
+	for ch in text.to_upper():
+		if (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9"):
+			raw += ch
+	if raw.begins_with("EZ") and raw.length() > 8:
+		raw = raw.substr(2)
+	if raw.length() != 8:
+		return ""
+	return "EZ-%s-%s" % [raw.substr(0, 4), raw.substr(4, 4)]
+
+
+static func _fnv1a(text: String) -> int:
+	var h := 2166136261
+	for i in text.length():
+		h = (h ^ text.unicode_at(i)) & 0xFFFFFFFF
+		h = (h * 16777619) & 0xFFFFFFFF
+	return h
+
+
+static func _code_group(value: int) -> String:
+	var out := ""
+	var v := value
+	for i in 4:
+		out += CODE_ALPHABET[v & 31]
+		v = v >> 5
+	return out
+
+
 ## Deterministic readout for the clearly-labelled simulated download.
 static func download_text(progress: float, size_kb: int, speed_kbps := SIMULATED_SPEED_KBPS) -> Dictionary:
 	var p := clampf(progress, 0.0, 1.0)

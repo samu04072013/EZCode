@@ -100,6 +100,26 @@ func installed_project(id: String) -> ProjectData:
 	return store.load_project(state.installed_path(id))
 
 
+## Duplicates an installed level into a fresh local project (no origin
+## recorded), so it can be edited and published as the user's own.
+## Returns { ok, path, error }.
+func copy_to_local(id: String, suffix := " (Local)") -> Dictionary:
+	if state == null or store == null:
+		return {"ok": false, "path": "", "error": "No project storage available."}
+	if not state.is_installed(id):
+		return {"ok": false, "path": "", "error": "That level is not installed."}
+	var source: String = state.installed_path(id)
+	var project := store.load_project(source)
+	if project == null:
+		return {"ok": false, "path": "", "error": "The installed copy is unreadable."}
+	project.project_name = project.project_name.strip_edges() + suffix
+	var target := _unique_path(project.project_name)
+	var err := store.save(project, target)
+	if err != OK:
+		return {"ok": false, "path": "", "error": "Could not save the copy (%s)." % error_string(err)}
+	return {"ok": true, "path": target, "error": ""}
+
+
 # --------------------------------------------------------------------------
 # Helpers
 # --------------------------------------------------------------------------

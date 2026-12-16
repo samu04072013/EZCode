@@ -7,6 +7,7 @@ const Model := preload("res://src/online/levels_model.gd")
 const StateScript := preload("res://src/online/levels_state.gd")
 const InstallerScript := preload("res://src/online/level_installer.gd")
 const SourceScript := preload("res://src/online/levels_source.gd")
+const SourceSetScript := preload("res://src/online/levels_source_set.gd")
 const PublisherScript := preload("res://src/online/levels_publisher.gd")
 const StoreScript := preload("res://src/io/project_store.gd")
 
@@ -405,7 +406,8 @@ func test_error_fallback_responses() -> void:
 	assert_true(str(bad_json["error"]).to_lower().contains("json"))
 
 	var empty: Dictionary = SourceScript.parse_response({"ok": true, "status": 200, "body": "{\"levels\": []}"}, "https://x.dev")
-	assert_false(bool(empty["ok"]))
+	assert_true(bool(empty["ok"]), "an empty catalog is a valid EMPTY response")
+	assert_eq((empty["levels"] as Array).size(), 0)
 	var garbage: Dictionary = SourceScript.parse_response({"ok": true, "status": 200, "body": "42"}, "https://x.dev")
 	assert_false(bool(garbage["ok"]))
 	assert_false(bool(SourceScript.parse_response({"ok": true, "status": 200, "body": ""}, "https://x.dev")["ok"]))
@@ -767,6 +769,219 @@ func test_publish_injected_uploader() -> void:
 		func(r: Dictionary) -> void: failing_result.append(r))
 	assert_false(bool(failing_result[0]["ok"]))
 	assert_true(str(failing_result[0]["error"]).contains("No network"))
+
+
+# --------------------------------------------------------------------------
+# Multiple sources, share codes, origins
+# --------------------------------------------------------------------------
+
+func test_share_code_derivation() -> void:
+	var code: String = Model.share_code("neon_runner")
+	assert_eq(code, Model.share_code("neon_runner"), "deterministic")
+	assert_ne(code, Model.share_code("star_drifter"), "different ids differ")
+	assert_true(code.begins_with("EZ-"))
+	var parts := code.split("-")
+	assert_eq(parts.size(), 3)
+	assert_eq(parts[1].length(), 4)
+	assert_eq(parts[2].length(), 4)
+	for ch in parts[1] + parts[2]:
+		assert_true("23456789ABCDEFGHJKLMNPQRSTUVWXYZ".contains(ch), "code alphabet: %s" % ch)
+	assert_eq(Model.normalize_share_code(code.to_lower().replace("-", " ")), code)
+	assert_eq(Model.normalize_share_code("  ez4f7k2m9q "), "EZ-4F7K-2M9Q")
+	assert_eq(Model.normalize_share_code("nope"), "")
+	assert_eq(Model.normalize_share_code("EZ-1234"), "")
+
+
+func test_sources_cfg_migration_and_roundtrip() -> void:
+	var cfg_path := _root.path_join("sources.cfg")
+	var cfg := ConfigFile.new()
+	cfg.set_value("online", "catalog_url", "https://old.example/")
+	cfg.set_value("online", "api_key", "legacy")
+	cfg.set_value("likes", "x", true)
+	assert_eq(cfg.save(cfg_path), OK)
+
+	var list: Array = SourceScript.load_sources(cfg_path)
+	assert_eq(list.size(), 1, "legacy catalog_url migrates into the list")
+	assert_eq(str(list[0]["url"]), "https://old.example")
+	assert_eq(str(list[0]["label"]), "old.example")
+
+	var check := ConfigFile.new()
+	assert_eq(check.load(cfg_path), OK)
+	assert_true(str(check.get_value("online", "servers", "")).contains("old.example"),
+		"migration is persisted")
+	assert_eq(str(check.get_value("online", "api_key", "")), "legacy", "other keys preserved")
+	assert_eq(SourceScript.load_sources(cfg_path).size(), 1, "no duplicate on next read")
+
+	assert_eq(SourceScript.save_sources(cfg_path, [
+		{"label": "Home", "url": "https://a.example/"},
+		{"label": "Club", "url": "http://b.example:8080"},
+		{"label": "Club dup", "url": "http://b.example:8080"},
+	]), OK)
+	var saved: Array = SourceScript.load_sources(cfg_path)
+	assert_eq(saved.size(), 2, "duplicate URLs drop")
+	assert_eq(str(saved[0]["url"]), "https://a.example")
+	assert_eq(str(saved[0]["label"]), "Home")
+	assert_eq(SourceScript.read_cfg_url(cfg_path), "https://a.example", "catalog_url mirrors first")
+	assert_eq(SourceScript.load_sources(_root.path_join("none.cfg")).size(), 0)
+
+
+func test_multi_source_merge_and_statuses() -> void:
+	var responses := {
+		"https://a.example/catalog.json": {"ok": true, "status": 200, "body": JSON.stringify({"levels": [
+			{"id": "alpha", "title": "Alpha", "payload": "levels/alpha.ezp"},
+			{"id": "shared", "title": "Shared A", "payload": "levels/shared.ezp"},
+		]})},
+		"https://b.example/catalog.json": {"ok": true, "status": 200, "body": JSON.stringify({"levels": [
+			{"id": "shared", "title": "Shared B", "payload": "levels/shared.ezp"},
+			{"id": "beta", "title": "Beta", "payload": "levels/beta.ezp"},
+		]})},
+		"https://empty.example/catalog.json": {"ok": true, "status": 200, "body": "{\"levels\": []}"},
+		"https://down.example/catalog.json": {"ok": false, "status": 0, "error": "Cannot connect."},
+	}
+	var hub: Variant = SourceSetScript.new([
+		{"label": "A", "url": "https://a.example"},
+		{"label": "B", "url": "https://b.example"},
+		{"label": "Empty", "url": "https://empty.example"},
+		{"label": "Down", "url": "https://down.example"},
+	], func(url: String, done: Callable) -> void:
+		done.call(responses.get(url, {"ok": false, "status": 404, "error": "missing"})))
+	var results: Array = []
+	hub.fetch_all(func(r: Dictionary) -> void: results.append(r))
+	assert_eq(results.size(), 1)
+	var summary: Dictionary = results[0]
+	assert_eq((summary["levels"] as Array).size(), 3, "merged and deduped")
+	assert_eq(str(summary["levels"][0]["source_label"]), "A")
+	assert_eq(str(summary["levels"][1]["title"]), "Shared A", "first source wins duplicates")
+	assert_eq(str(summary["levels"][2]["id"]), "beta")
+	assert_eq(str(summary["statuses"]["https://a.example"]["status"]), "online")
+	assert_eq(int(summary["statuses"]["https://a.example"]["count"]), 2)
+	assert_eq(str(summary["statuses"]["https://empty.example"]["status"]), "empty")
+	assert_eq(str(summary["statuses"]["https://down.example"]["status"]), "error")
+	assert_true(str(summary["statuses"]["https://down.example"]["error"]).contains("Cannot connect"))
+	assert_eq(int(summary["online"]), 2)
+	assert_eq(int(summary["empty"]), 1)
+	assert_eq(int(summary["errors"]), 1)
+	assert_false(bool(summary["all_empty"]))
+
+	var tested: Array = []
+	hub.test_source("https://empty.example", func(s: Dictionary) -> void: tested.append(s))
+	hub.test_source("https://a.example", func(s: Dictionary) -> void: tested.append(s))
+	hub.test_source("https://down.example", func(s: Dictionary) -> void: tested.append(s))
+	assert_eq(str(tested[0]["status"]), "empty")
+	assert_eq(str(tested[1]["status"]), "online")
+	assert_eq(int(tested[1]["count"]), 2)
+	assert_eq(str(tested[2]["status"]), "error")
+
+
+func test_empty_sources_are_not_errors() -> void:
+	var hub: Variant = SourceSetScript.new([{"label": "Empty", "url": "https://empty.example"}],
+		func(_url: String, done: Callable) -> void:
+			done.call({"ok": true, "status": 200, "body": "{\"levels\": []}"}))
+	var results: Array = []
+	hub.fetch_all(func(r: Dictionary) -> void: results.append(r))
+	assert_eq(str(results[0]["statuses"]["https://empty.example"]["status"]), "empty")
+	assert_eq(int(results[0]["errors"]), 0, "an empty catalog is not an error")
+	assert_true(bool(results[0]["all_empty"]))
+	assert_eq((results[0]["levels"] as Array).size(), 0)
+
+	var none: Variant = SourceSetScript.new([], Callable())
+	var none_results: Array = []
+	none.fetch_all(func(r: Dictionary) -> void: none_results.append(r))
+	assert_true(bool(none_results[0]["no_sources"]))
+	assert_false(bool(none_results[0]["all_empty"]))
+
+
+func test_code_lookup_across_sources() -> void:
+	var wanted_id := "neon_runner"
+	var code: String = Model.share_code(wanted_id)
+	var endpoints: Array = []
+	var responses := {
+		"https://a.example/catalog.json": {"ok": true, "status": 200, "body": JSON.stringify({"levels": [
+			{"id": "other", "title": "Other", "payload": "o.ezp"}]})},
+		"https://b.example/catalog.json": {"ok": true, "status": 200, "body": JSON.stringify({"levels": [
+			{"id": wanted_id, "title": "Neon Runner", "payload": "levels/neon_runner.ezp"}]})},
+		("https://b.example/api/levels/" + wanted_id): {"ok": true, "status": 200,
+			"body": JSON.stringify({"id": wanted_id, "title": "Neon Runner", "author": "pixelkat",
+				"payload": "levels/neon_runner.ezp"})},
+	}
+	var hub: Variant = SourceSetScript.new([
+		{"label": "A", "url": "https://a.example"},
+		{"label": "B", "url": "https://b.example"},
+	], func(url: String, done: Callable) -> void:
+		endpoints.append(url)
+		done.call(responses.get(url, {"ok": false, "status": 404, "error": "missing"})))
+
+	var results: Array = []
+	hub.lookup_code(code.to_lower(), func(r: Dictionary) -> void: results.append(r))
+	assert_eq(results.size(), 1)
+	assert_true(bool(results[0]["ok"]))
+	assert_eq(str(results[0]["level"]["id"]), wanted_id)
+	assert_eq(str(results[0]["source_url"]), "https://b.example")
+	assert_true(endpoints.has("https://b.example/api/levels/" + wanted_id))
+	assert_false(endpoints.has("https://a.example/api/levels/" + wanted_id))
+
+	var missing: Array = []
+	hub.lookup_code("EZ-AAAA-BBBB", func(r: Dictionary) -> void: missing.append(r))
+	assert_false(bool(missing[0]["ok"]))
+	assert_true(str(missing[0]["error"]).contains("https://a.example"), "suggests a server")
+
+	var invalid: Array = []
+	hub.lookup_code("nope", func(r: Dictionary) -> void: invalid.append(r))
+	assert_false(bool(invalid[0]["ok"]))
+	assert_true(str(invalid[0]["error"]).contains("EZ-"))
+
+
+func test_origin_tracking_and_copy_to_local() -> void:
+	var level: Dictionary = Model.load_catalog()[0]
+	var id := str(level["id"])
+	var install: Dictionary = _installer.install(level)
+	assert_true(bool(install["ok"]), str(install["error"]))
+	_state.set_origin(id, "https://a.example", id)
+	_state.save_state()
+
+	# Browser state saves must not wipe the [online] sources.
+	var online_cfg := ConfigFile.new()
+	online_cfg.load(_cfg)
+	assert_eq(str(online_cfg.get_value("online", "servers", "")), "",
+		"no [online] yet is fine")
+	SourceScript.save_sources(_cfg, [{"label": "A", "url": "https://a.example"}])
+	assert_eq(_state.save_state(), OK)
+	var after_save := ConfigFile.new()
+	assert_eq(after_save.load(_cfg), OK)
+	assert_true(str(after_save.get_value("online", "servers", "")).contains("a.example"),
+		"likes/origins save keeps the source list")
+
+	var reloaded: Variant = StateScript.new(_cfg)
+	reloaded.load_state()
+	assert_true(reloaded.has_origin(id), "origin survives a restart")
+	assert_eq(str(reloaded.origin_for(id)["source_url"]), "https://a.example")
+	var origin: Dictionary = reloaded.origin_for_path(str(install["path"]))
+	assert_eq(str(origin["id"]), id)
+	assert_eq(str(origin["source_url"]), "https://a.example")
+
+	# Republishing is blocked for the installed online level ...
+	assert_false(reloaded.origin_for_path(str(install["path"])).is_empty())
+
+	# ... until it is copied to local under a new path with no origin.
+	var copy: Dictionary = _installer.copy_to_local(id)
+	assert_true(bool(copy["ok"]), str(copy["error"]))
+	assert_ne(str(copy["path"]), str(install["path"]))
+	var copied: ProjectData = _store.load_project(str(copy["path"]))
+	assert_not_null(copied)
+	if copied != null:
+		assert_true(copied.project_name.ends_with("(Local)"))
+	assert_true(reloaded.origin_for_path(str(copy["path"])).is_empty(), "copy is local - publish allowed")
+	assert_false(reloaded.origin_for_path(str(install["path"])).is_empty(), "original stays online")
+
+	# Removing the installed level clears its origin.
+	assert_eq(_installer.remove(id), OK)
+	var cleared: Variant = StateScript.new(_cfg)
+	cleared.load_state()
+	assert_false(cleared.has_origin(id))
+	assert_false(FileAccess.file_exists(str(install["path"])))
+	assert_true(cleared.origin_for_path(str(copy["path"])).is_empty())
+
+	assert_false(bool(_installer.copy_to_local("not_installed")["ok"]))
 
 
 # --------------------------------------------------------------------------

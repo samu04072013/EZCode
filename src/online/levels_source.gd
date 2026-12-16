@@ -169,9 +169,9 @@ static func parse_response(raw: Dictionary, base: String) -> Dictionary:
 	var parsed: Variant = json.data
 	if not (parsed is Dictionary or parsed is Array):
 		return failure("Catalog has no usable levels.", status)
+	# A valid catalog with zero levels is EMPTY, not an error - the source hub
+	# reports it as such and the UI never paints it red.
 	var levels := Model.parse_catalog(parsed, base)
-	if levels.is_empty():
-		return failure("Catalog has no usable levels.", status)
 	return {"ok": true, "status": status, "levels": levels, "error": ""}
 
 
@@ -227,3 +227,88 @@ static func safe_name(id: String) -> String:
 		base = base.replace("__", "_")
 	base = base.trim_prefix("_").trim_suffix("_")
 	return base if base != "" else "level"
+
+
+# --------------------------------------------------------------------------
+# Multiple sources (JSON list under [online] servers)
+# --------------------------------------------------------------------------
+
+const SERVERS_KEY := "servers"
+
+
+## [{label, url}] from the cfg. A legacy single catalog_url migrates into the
+## list (and is persisted) on first read; catalog_url stays mirrored to the
+## first source for older builds.
+static func load_sources(cfg_path := CFG_PATH) -> Array:
+	var cfg := ConfigFile.new()
+	if cfg.load(cfg_path) != OK:
+		return []
+	var list := parse_sources(cfg.get_value(CFG_SECTION, SERVERS_KEY, ""))
+	if list.is_empty():
+		var legacy := str(cfg.get_value(CFG_SECTION, CFG_KEY, "")).strip_edges()
+		if legacy != "":
+			list = [{"label": label_for_url(legacy), "url": normalize_base(legacy)}]
+			_store_sources(cfg, list)
+			cfg.save(cfg_path)
+	return list
+
+
+## Accepts a JSON string (as stored in the cfg), an Array of {label, url}
+## dictionaries, or an empty value. Invalid/duplicate entries drop out.
+static func parse_sources(value: Variant) -> Array:
+	var raw: Variant = value
+	if value is String:
+		var text := str(value).strip_edges()
+		if text == "":
+			return []
+		var json := JSON.new()
+		if json.parse(text) != OK:
+			return []
+		raw = json.data
+	if not raw is Array:
+		return []
+	var out: Array = []
+	var seen := {}
+	for item in raw:
+		if not item is Dictionary:
+			continue
+		var url := normalize_base(str(item.get("url", "")))
+		if url == "" or seen.has(url):
+			continue
+		seen[url] = true
+		var label := str(item.get("label", "")).strip_edges()
+		if label == "":
+			label = label_for_url(url)
+		out.append({"label": label, "url": url})
+	return out
+
+
+static func save_sources(cfg_path: String, sources: Array) -> Error:
+	var cfg := ConfigFile.new()
+	cfg.load(cfg_path)
+	var clean := parse_sources(sources)
+	_store_sources(cfg, clean)
+	# Mirror the first source so older builds still see one server.
+	cfg.set_value(CFG_SECTION, CFG_KEY, str(clean[0].get("url", "")) if not clean.is_empty() else "")
+	var dir := cfg_path.get_base_dir()
+	if dir != "":
+		DirAccess.make_dir_recursive_absolute(dir)
+	return cfg.save(cfg_path)
+
+
+static func _store_sources(cfg: ConfigFile, sources: Array) -> void:
+	cfg.set_value(CFG_SECTION, SERVERS_KEY, JSON.stringify(sources))
+
+
+## Friendly default label: the host for URLs, the folder for local paths.
+static func label_for_url(url: String) -> String:
+	var u := normalize_base(url)
+	if u == "":
+		return "Server"
+	if is_local_base(u):
+		var tail := u.get_file()
+		return tail.capitalize() if tail != "" else "Local"
+	var parts := u.split("://", true, 1)
+	if parts.size() > 1:
+		return parts[1].get_slice("/", 0)
+	return u
