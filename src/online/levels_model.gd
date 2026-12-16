@@ -36,8 +36,10 @@ static func load_catalog(path := CATALOG_PATH) -> Array:
 
 
 ## Accepts either a plain array of entries or { "levels": [...] } and keeps
-## only well-formed, uniquely identified levels.
-static func parse_catalog(raw: Variant) -> Array:
+## only well-formed, uniquely identified levels. [param payload_base] is the
+## remote catalog base URL: relative payload paths resolve against it and a
+## missing payload becomes <base>/<id>.ezp instead of the bundled path.
+static func parse_catalog(raw: Variant, payload_base := "") -> Array:
 	var entries: Array = []
 	if raw is Array:
 		entries = raw
@@ -48,7 +50,7 @@ static func parse_catalog(raw: Variant) -> Array:
 	for item in entries:
 		if not item is Dictionary:
 			continue
-		var level := normalize_entry(item)
+		var level := normalize_entry(item, payload_base)
 		if level.is_empty():
 			continue
 		var id := str(level["id"])
@@ -59,9 +61,20 @@ static func parse_catalog(raw: Variant) -> Array:
 	return out
 
 
+## Joins a base URL and a relative path with exactly one slash.
+static func join_url(base: String, path: String) -> String:
+	var clean_base := base.strip_edges().trim_suffix("/")
+	var clean_path := path.strip_edges().trim_prefix("./").trim_prefix("/")
+	if clean_base == "":
+		return clean_path
+	if clean_path == "":
+		return clean_base
+	return clean_base + "/" + clean_path
+
+
 ## Coerces one raw JSON entry into the shape the view uses. Returns {} when
 ## the entry has no usable id or title.
-static func normalize_entry(raw: Dictionary) -> Dictionary:
+static func normalize_entry(raw: Dictionary, payload_base := "") -> Dictionary:
 	var id := str(raw.get("id", "")).strip_edges()
 	var title := str(raw.get("title", "")).strip_edges()
 	if id == "" or title == "":
@@ -82,7 +95,12 @@ static func normalize_entry(raw: Dictionary) -> Dictionary:
 		author = "unknown"
 	var payload := str(raw.get("payload", "")).strip_edges()
 	if payload == "":
-		payload = LEVELS_DIR.path_join(id + ".ezp")
+		if payload_base == "":
+			payload = LEVELS_DIR.path_join(id + ".ezp")
+		else:
+			payload = join_url(payload_base, id + ".ezp")
+	elif payload_base != "" and not payload.contains("://"):
+		payload = join_url(payload_base, payload)
 	return {
 		"id": id,
 		"title": title,

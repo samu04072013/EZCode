@@ -46,8 +46,10 @@ func is_installed(id: String) -> bool:
 # --------------------------------------------------------------------------
 
 ## Returns {ok: bool, path: String, already: bool, error: String}.
-func install(level: Dictionary) -> Dictionary:
-	var id := String(level.get("id", ""))
+## [param source_override] is a local file to install instead of the catalog
+## payload (used for a level downloaded from the online source into the cache).
+func install(level: Dictionary, source_override := "") -> Dictionary:
+	var id := str(level.get("id", ""))
 	if id == "":
 		return _result(false, "", false, "Level has no id.")
 	if store == null:
@@ -55,7 +57,7 @@ func install(level: Dictionary) -> Dictionary:
 	if state != null and state.is_installed(id):
 		return _result(true, state.installed_path(id), true, "")
 
-	var source := payload_path(level)
+	var source := source_override if source_override != "" else payload_path(level)
 	if not FileAccess.file_exists(source):
 		return _result(false, "", false, "Payload missing: %s" % source)
 	if store.load_project(source) == null:

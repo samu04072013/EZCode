@@ -6,6 +6,7 @@ extends TestCase
 const Model := preload("res://src/online/levels_model.gd")
 const StateScript := preload("res://src/online/levels_state.gd")
 const InstallerScript := preload("res://src/online/level_installer.gd")
+const SourceScript := preload("res://src/online/levels_source.gd")
 const StoreScript := preload("res://src/io/project_store.gd")
 
 var _root := ""
@@ -290,6 +291,239 @@ func test_formatting_and_download_readout() -> void:
 	assert_eq(int(done["eta"]), 0)
 	assert_eq(int(Model.download_text(-1.0, 100)["percent"]), 0, "progress clamps low")
 	assert_eq(int(Model.download_text(2.0, 100)["percent"]), 100, "progress clamps high")
+
+
+# --------------------------------------------------------------------------
+# Remote source (injectable fetchers - no network in tests)
+# --------------------------------------------------------------------------
+
+func test_source_url_resolution_priority() -> void:
+	assert_eq(SourceScript.resolve_source_url("https://env.example", "https://cfg.example"),
+		"https://env.example", "env wins")
+	assert_eq(SourceScript.resolve_source_url("  ", " https://cfg.example/ "),
+		"https://cfg.example", "cfg used when env is blank, trailing slash trimmed")
+	assert_eq(SourceScript.resolve_source_url("", ""), "")
+	assert_eq(SourceScript.resolve_source_url("", "  "), "")
+
+
+func test_catalog_url_from_cfg_file() -> void:
+	var cfg_path := _root.path_join("source.cfg")
+	var missing := SourceScript.read_cfg_url(cfg_path)
+	assert_eq(missing, "", "missing cfg reads as empty")
+	var cfg := ConfigFile.new()
+	cfg.set_value("online", "catalog_url", "https://levels.example.dev/")
+	assert_eq(cfg.save(cfg_path), OK)
+	assert_eq(SourceScript.read_cfg_url(cfg_path), "https://levels.example.dev/")
+	assert_eq(SourceScript.resolve_source_url("", SourceScript.read_cfg_url(cfg_path)),
+		"https://levels.example.dev")
+
+
+func test_base_url_validation_and_catalog_join() -> void:
+	assert_true(SourceScript.is_valid_base("https://levels.example.dev"))
+	assert_true(SourceScript.is_valid_base("http://127.0.0.1:8080"))
+	assert_false(SourceScript.is_valid_base(""))
+	assert_false(SourceScript.is_valid_base("levels.example.dev"))
+	assert_false(SourceScript.is_valid_base("ftp://levels.example.dev"))
+	assert_false(SourceScript.is_valid_base("https://"))
+	assert_false(SourceScript.is_valid_base("https:///path"))
+	assert_eq(SourceScript.catalog_url("https://x.dev/"), "https://x.dev/catalog.json")
+	assert_eq(SourceScript.catalog_url("https://x.dev/sub"), "https://x.dev/sub/catalog.json")
+
+
+func test_payload_url_resolution() -> void:
+	assert_eq(SourceScript.resolve_payload("https://x.dev/c", "levels/a.ezp"),
+		"https://x.dev/c/levels/a.ezp")
+	assert_eq(SourceScript.resolve_payload("https://x.dev/c/", "/levels/a.ezp"),
+		"https://x.dev/c/levels/a.ezp")
+	assert_eq(SourceScript.resolve_payload("https://x.dev/c", "./levels/a.ezp"),
+		"https://x.dev/c/levels/a.ezp")
+	assert_eq(SourceScript.resolve_payload("https://x.dev/c", "https://cdn.example/a.ezp"),
+		"https://cdn.example/a.ezp", "absolute payload wins")
+	assert_eq(SourceScript.resolve_payload("https://x.dev/c", "res://src/online/levels/a.ezp"),
+		"res://src/online/levels/a.ezp", "bundled paths are not joined")
+	assert_eq(SourceScript.resolve_payload("https://x.dev/c", ""), "")
+
+
+func test_remote_catalog_normalization() -> void:
+	var levels: Array = Model.parse_catalog({"levels": [
+		{"id": "a", "title": "A", "payload": "levels/a.ezp", "tags": ["Arcade", 2], "likes": "12"},
+		{"id": "b", "title": "B"},
+		{"id": "c", "title": "C", "payload": "https://cdn.example/c.ezp"},
+		{"id": "", "title": "No id"},
+		{"id": "a", "title": "Duplicate"},
+	]}, "https://levels.example.dev")
+	assert_eq(levels.size(), 3)
+	assert_eq(str(levels[0]["payload"]), "https://levels.example.dev/levels/a.ezp")
+	assert_eq(int(levels[0]["likes"]), 12)
+	assert_eq(str(levels[0]["tags"][1]), "2")
+	assert_eq(str(levels[1]["payload"]), "https://levels.example.dev/b.ezp",
+		"missing payload defaults under the remote base")
+	assert_eq(str(levels[2]["payload"]), "https://cdn.example/c.ezp")
+	# Without a base, the bundled payload location is kept.
+	var local: Array = Model.parse_catalog([{"id": "x", "title": "X"}])
+	assert_true(str(local[0]["payload"]).begins_with("res://src/online/levels/"))
+
+
+func test_error_fallback_responses() -> void:
+	var ok: Dictionary = SourceScript.parse_response({"ok": true, "status": 200,
+		"body": JSON.stringify({"levels": [{"id": "a", "title": "A", "payload": "a.ezp"}]})},
+		"https://x.dev")
+	assert_true(bool(ok["ok"]))
+	assert_eq(ok["levels"].size(), 1)
+	assert_eq(str(ok["levels"][0]["payload"]), "https://x.dev/a.ezp")
+
+	var offline: Dictionary = SourceScript.parse_response(
+		{"ok": false, "status": 0, "error": "Cannot resolve host."}, "https://x.dev")
+	assert_false(bool(offline["ok"]))
+	assert_eq(offline["levels"].size(), 0)
+	assert_true(str(offline["error"]).contains("Cannot resolve"))
+	assert_true(str(SourceScript.parse_response({"ok": false}, "https://x.dev")["error"]) != "")
+
+	var not_found: Dictionary = SourceScript.parse_response({"ok": true, "status": 404, "body": ""}, "https://x.dev")
+	assert_false(bool(not_found["ok"]))
+	assert_true(str(not_found["error"]).contains("404"))
+
+	var server: Dictionary = SourceScript.parse_response({"ok": true, "status": 500, "body": ""}, "https://x.dev")
+	assert_false(bool(server["ok"]))
+	assert_true(str(server["error"]).contains("500"))
+
+	var bad_json: Dictionary = SourceScript.parse_response({"ok": true, "status": 200, "body": "{not json"}, "https://x.dev")
+	assert_false(bool(bad_json["ok"]))
+	assert_true(str(bad_json["error"]).to_lower().contains("json"))
+
+	var empty: Dictionary = SourceScript.parse_response({"ok": true, "status": 200, "body": "{\"levels\": []}"}, "https://x.dev")
+	assert_false(bool(empty["ok"]))
+	var garbage: Dictionary = SourceScript.parse_response({"ok": true, "status": 200, "body": "42"}, "https://x.dev")
+	assert_false(bool(garbage["ok"]))
+	assert_false(bool(SourceScript.parse_response({"ok": true, "status": 200, "body": ""}, "https://x.dev")["ok"]))
+
+
+func test_catalog_merge_prefers_remote() -> void:
+	var remote: Array = Model.parse_catalog([
+		{"id": "a", "title": "Remote A", "payload": "a.ezp"},
+		{"id": "b", "title": "Remote B", "payload": "b.ezp"},
+	], "https://x.dev")
+	var local: Array = Model.parse_catalog([
+		{"id": "b", "title": "Local B"},
+		{"id": "c", "title": "Local C"},
+	])
+	var merged: Array = SourceScript.merge_catalogs(remote, local)
+	assert_eq(merged.size(), 3)
+	assert_eq(str(merged[0]["title"]), "Remote A")
+	assert_eq(str(merged[1]["title"]), "Remote B", "remote wins on id collision")
+	assert_eq(str(merged[2]["title"]), "Local C", "local fills the rest")
+	assert_eq(SourceScript.merge_catalogs([], local).size(), 2)
+	assert_eq(SourceScript.merge_catalogs(remote, []).size(), 2)
+
+
+func test_injected_catalog_fetch() -> void:
+	var urls: Array = []
+	var source: Variant = SourceScript.new("https://levels.example.dev/",
+		func(url: String, done: Callable) -> void:
+			urls.append(url)
+			done.call({"ok": true, "status": 200, "body": JSON.stringify({"levels": [
+				{"id": "a", "title": "A", "payload": "a.ezp"},
+			]})}))
+	var results: Array = []
+	source.fetch(func(r: Dictionary) -> void: results.append(r))
+	assert_eq(urls.size(), 1)
+	assert_eq(str(urls[0]), "https://levels.example.dev/catalog.json")
+	assert_eq(results.size(), 1)
+	assert_true(bool(results[0]["ok"]))
+	assert_eq(str(results[0]["url"]), "https://levels.example.dev/catalog.json")
+
+	# No source configured: a clear error, the fetcher is never called.
+	var none: Variant = SourceScript.new("", func(_u: String, _d: Callable) -> void: urls.append("nope"))
+	var none_result: Array = []
+	none.fetch(func(r: Dictionary) -> void: none_result.append(r))
+	assert_false(bool(none_result[0]["ok"]))
+	assert_true(str(none_result[0]["error"]).to_lower().contains("no remote"))
+	assert_eq(urls.size(), 1, "fetcher not called without a source")
+
+	# Bad URL: rejected before any request.
+	var bad: Variant = SourceScript.new("not-a-url",
+		func(_u: String, _d: Callable) -> void: urls.append("bad"))
+	var bad_result: Array = []
+	bad.fetch(func(r: Dictionary) -> void: bad_result.append(r))
+	assert_false(bool(bad_result[0]["ok"]))
+	assert_true(str(bad_result[0]["error"]).to_lower().contains("bad source"))
+	assert_eq(urls.size(), 1)
+
+	# Transport failure surfaces its reason.
+	var broken: Variant = SourceScript.new("https://x.dev",
+		func(_u: String, done: Callable) -> void: done.call({"ok": false, "status": 0, "error": "No network."}))
+	var broken_result: Array = []
+	broken.fetch(func(r: Dictionary) -> void: broken_result.append(r))
+	assert_false(bool(broken_result[0]["ok"]))
+	assert_true(str(broken_result[0]["error"]).contains("No network"))
+
+
+func test_injected_payload_fetch_and_cache_path() -> void:
+	var calls: Array = []
+	var source: Variant = SourceScript.new("https://levels.example.dev", Callable())
+	source.payload_fetcher = func(url: String, cache: String, on_progress: Callable, done: Callable) -> void:
+		calls.append({"url": url, "cache": cache})
+		on_progress.call({"bytes": 512, "elapsed": 0.5})
+		done.call({"ok": true, "status": 200, "path": cache, "error": ""})
+	var progress: Array = []
+	var finished: Array = []
+	source.fetch_payload({"id": "Neon Runner!", "title": "Neon Runner", "payload": "levels/neon.ezp", "size_kb": 3},
+		func(d: Dictionary) -> void: progress.append(d),
+		func(r: Dictionary) -> void: finished.append(r))
+	assert_eq(calls.size(), 1)
+	assert_eq(str(calls[0]["url"]), "https://levels.example.dev/levels/neon.ezp")
+	assert_eq(str(calls[0]["cache"]), SourceScript.cache_path("Neon Runner!"))
+	assert_true(str(calls[0]["cache"]).begins_with("user://online_cache/"))
+	assert_true(str(calls[0]["cache"]).ends_with(".ezp"))
+	assert_eq(progress.size(), 1)
+	assert_eq(int(progress[0]["bytes"]), 512)
+	assert_eq(finished.size(), 1)
+	assert_true(bool(finished[0]["ok"]))
+
+	# Cache names never contain path separators or traversal dots.
+	var safe: String = SourceScript.cache_path("../../evil / name")
+	assert_true(safe.begins_with("user://online_cache/"))
+	assert_false(safe.get_file().contains(".."))
+	assert_false(safe.get_file().contains("/"))
+	assert_false(safe.get_file().begins_with("."))
+
+	# A bundled payload is not downloaded over the network.
+	var local_result: Array = []
+	source.fetch_payload({"id": "x", "payload": "res://src/online/levels/x.ezp"},
+		func(_d: Dictionary) -> void: pass,
+		func(r: Dictionary) -> void: local_result.append(r))
+	assert_false(bool(local_result[0]["ok"]))
+	assert_true(str(local_result[0]["error"]).to_lower().contains("not a remote"))
+	assert_eq(calls.size(), 1, "payload fetcher not called for local payloads")
+
+	# No payload fetcher: an error instead of a hang.
+	var bare: Variant = SourceScript.new("https://x.dev")
+	var bare_result: Array = []
+	bare.fetch_payload({"id": "a", "payload": "a.ezp"},
+		func(_d: Dictionary) -> void: pass,
+		func(r: Dictionary) -> void: bare_result.append(r))
+	assert_false(bool(bare_result[0]["ok"]))
+
+
+func test_install_from_cached_download() -> void:
+	var level: Dictionary = Model.load_catalog()[0]
+	var cached := _root.path_join("cached.ezp")
+	var bytes := FileAccess.get_file_as_bytes(str(level["payload"]))
+	var f := FileAccess.open(cached, FileAccess.WRITE)
+	assert_not_null(f)
+	if f == null:
+		return
+	f.store_buffer(bytes)
+	f.close()
+
+	var result: Dictionary = _installer.install(level, cached)
+	assert_true(bool(result["ok"]), str(result["error"]))
+	assert_true(_installer.is_installed(str(level["id"])))
+	var project: ProjectData = _store.load_project(str(result["path"]))
+	assert_not_null(project, "cached download installs as a verified project")
+	if project != null:
+		assert_eq(project.project_name, str(level["title"]))
+	assert_eq(_installer.remove(str(level["id"])), OK)
 
 
 # --------------------------------------------------------------------------

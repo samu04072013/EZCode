@@ -13,6 +13,7 @@ extends Control
 const Model := preload("res://src/online/levels_model.gd")
 const StateScript := preload("res://src/online/levels_state.gd")
 const InstallerScript := preload("res://src/online/level_installer.gd")
+const SourceScript := preload("res://src/online/levels_source.gd")
 const ThumbScript := preload("res://src/online/level_thumb.gd")
 const UiKit := preload("res://src/ui/ui_kit.gd")
 
@@ -22,10 +23,22 @@ const DETAIL_WIDTH := 400
 const DOWNLOAD_SECONDS := 1.3
 
 var _catalog: Array = []
+var _local_catalog: Array = []
+var _remote_catalog: Array = []
 var _filtered: Array = []
 var _state
 var _installer
+var _source
 
+var _source_mode := "local"
+var _remote_base := ""
+var _remote_loading := false
+var _source_seq := 0
+var _source_error := ""
+var _source_buttons := {}
+var _source_status: Label
+var _offline_chip: Control
+var _offline_chip_label: Label
 var _selected_id := ""
 var _query := ""
 var _category := "All"
@@ -36,6 +49,9 @@ var _downloading := false
 var _download_level_id := ""
 var _download_progress := 0.0
 var _download_tween: Tween
+var _download_is_remote := false
+var _download_seq := 0
+var _download_started_ms := 0
 
 # Chrome ---------------------------------------------------------------------
 var _search: LineEdit
@@ -74,6 +90,8 @@ var _download_panel: PanelContainer
 var _download_bar: ProgressBar
 var _download_text: Label
 var _download_skip: Button
+var _download_tag: Label
+var _download_note: Label
 
 # Modal ----------------------------------------------------------------------
 var _modal: Control
@@ -91,10 +109,15 @@ func _ready() -> void:
 	_state = StateScript.new()
 	_state.load_state()
 	_installer = InstallerScript.new(App.io, _state)
-	_catalog = Model.load_catalog()
+	_local_catalog = Model.load_catalog()
+	_catalog = _local_catalog
+	_remote_base = SourceScript.configured_url(_state.path)
+	_source = SourceScript.new(_remote_base, _make_http_fetcher())
+	_source.payload_fetcher = _make_http_payload_fetcher()
 	_build()
 	_refresh_categories()
 	_refresh_list()
+	_update_source_ui()
 	_apply_debug_extra()
 	_focus_first.call_deferred()
 
@@ -172,13 +195,16 @@ func _build_header() -> Control:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
 
+	row.add_child(_build_source_toggle())
+
 	var local := UiKit.chip("LOCAL CATALOG", ThemeFactory.MINT)
-	local.tooltip_text = "The catalog is bundled with EZCode. No community server is contacted."
+	local.tooltip_text = "The catalog is bundled with EZCode. No community server is contacted unless you switch SOURCE to ONLINE."
 	row.add_child(local)
 
-	var offline := UiKit.chip("OFFLINE", ThemeFactory.AMBER)
-	offline.tooltip_text = "Connection status: there is no server in this build. Downloads are simulated copies from the local catalog."
-	row.add_child(offline)
+	_offline_chip = UiKit.chip("OFFLINE", ThemeFactory.AMBER)
+	_offline_chip.tooltip_text = "Connection status: the bundled catalog is always available offline."
+	_offline_chip_label = _offline_chip.find_child("ChipLabel", true, false) as Label
+	row.add_child(_offline_chip)
 
 	_back_btn = Button.new()
 	_back_btn.name = "BackButton"
@@ -188,6 +214,38 @@ func _build_header() -> Control:
 	_back_btn.pressed.connect(_go_back)
 	row.add_child(_back_btn)
 	return row
+
+
+## LOCAL / ONLINE source switch. ONLINE stays disabled until a source URL is
+## configured (EZCODE_LEVELS_URL or catalog_url in online_levels.cfg).
+func _build_source_toggle() -> Control:
+	var caption := _label("SOURCE", "SectionLabel", 10)
+	caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	var segment := PanelContainer.new()
+	segment.theme_type_variation = "Segmented"
+	var seg_row := HBoxContainer.new()
+	seg_row.add_theme_constant_override("separation", 2)
+	segment.add_child(seg_row)
+	var group := ButtonGroup.new()
+	for spec in [["local", "LOCAL"], ["online", "ONLINE"]]:
+		var key := String(spec[0])
+		var b := Button.new()
+		b.text = String(spec[1])
+		b.theme_type_variation = "ModeButton"
+		b.toggle_mode = true
+		b.button_group = group
+		b.focus_mode = Control.FOCUS_ALL
+		b.custom_minimum_size = Vector2(70, 30)
+		b.pressed.connect(func() -> void: _request_source(key))
+		seg_row.add_child(b)
+		_source_buttons[key] = b
+
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	box.add_child(caption)
+	box.add_child(segment)
+	return box
 
 
 func _build_filter_bar() -> Control:
@@ -241,6 +299,10 @@ func _build_filter_bar() -> Control:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
+
+	_source_status = _label("● LOCAL", "Badge", 11)
+	_source_status.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_source_status)
 
 	_count_label = _label("", "Badge")
 	_count_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -421,9 +483,9 @@ func _build_download_panel() -> PanelContainer:
 
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 6)
-	var tag := _label("SIMULATED DOWNLOAD · LOCAL CATALOG", "SectionLabel", 11)
-	tag.add_theme_color_override("font_color", ThemeFactory.AMBER)
-	head.add_child(tag)
+	_download_tag = _label("SIMULATED DOWNLOAD · LOCAL CATALOG", "SectionLabel", 11)
+	_download_tag.add_theme_color_override("font_color", ThemeFactory.AMBER)
+	head.add_child(_download_tag)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(spacer)
@@ -444,9 +506,9 @@ func _build_download_panel() -> PanelContainer:
 	_download_text = _label("", "MonoSmall", 12)
 	col.add_child(_download_text)
 
-	var note := _label("No network is used - the cartridge is copied from the bundled catalog.", "Faint", 11)
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(note)
+	_download_note = _label("No network is used - the cartridge is copied from the bundled catalog.", "Faint", 11)
+	_download_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_download_note)
 	return panel
 
 
@@ -539,7 +601,10 @@ func _build_row(level: Dictionary) -> Button:
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_box.add_child(title)
-	var author := _label("by %s" % String(level.get("author", "")), "MonoSmall", 12)
+	var origin := "  ·  WEB" if _is_remote_level(level) else ""
+	var author := _label("by %s%s" % [str(level.get("author", "")), origin], "MonoSmall", 12)
+	if _is_remote_level(level):
+		author.add_theme_color_override("font_color", ThemeFactory.CYAN)
 	author.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_box.add_child(author)
 	row.add_child(title_box)
@@ -696,7 +761,8 @@ func _refresh_detail() -> void:
 	var category := String(level.get("category", ""))
 	_hero.setup(level, true)
 	_detail_title.text = String(level.get("title", ""))
-	_detail_author.text = "by %s  ·  %s" % [String(level.get("author", "")), category]
+	_detail_author.text = "by %s  ·  %s%s" % [str(level.get("author", "")), category,
+		"  ·  WEB" if _is_remote_level(level) else ""]
 
 	var installed: bool = _state != null and _state.is_installed(id)
 	_detail_badge.text = "● INSTALLED" if installed else "● NOT INSTALLED"
@@ -739,12 +805,19 @@ func _refresh_detail() -> void:
 
 
 func _contents_for(level: Dictionary) -> String:
-	var id := String(level.get("id", ""))
+	var id := str(level.get("id", ""))
 	if _contents_cache.has(id):
-		return String(_contents_cache[id])
+		return str(_contents_cache[id])
+	var inspect_path := str(level.get("payload", ""))
+	if _is_remote_level(level):
+		var cached := SourceScript.cache_path(id)
+		if FileAccess.file_exists(cached):
+			inspect_path = cached
+		else:
+			return "CONTENTS  downloads on install"
 	var text := "contents unavailable"
 	if App.io != null and App.io.has_method("project_info"):
-		var info: Dictionary = App.io.project_info(String(level.get("payload", "")))
+		var info: Dictionary = App.io.project_info(inspect_path)
 		if bool(info.get("ok", false)):
 			var counts: Dictionary = info.get("counts", {}) if info.get("counts") is Dictionary else {}
 			text = "CONTENTS  %d scripts · %d sprites · %d sounds · %d graphs" % [
@@ -816,18 +889,105 @@ func _start_install() -> void:
 	if _downloading or _installer == null:
 		return
 	var level := _selected_level()
-	if level.is_empty() or _state.is_installed(String(level.get("id", ""))):
+	if level.is_empty() or _state.is_installed(str(level.get("id", ""))):
 		return
-	_download_level_id = String(level.get("id", ""))
+	_download_level_id = str(level.get("id", ""))
+	if _is_remote_level(level):
+		_start_remote_download(level)
+	else:
+		_start_simulated_download(level)
+
+
+## LOCAL catalog: the payload already ships with the app, so the short
+## progress bar is explicitly a simulation of a copy.
+func _start_simulated_download(level: Dictionary) -> void:
+	_download_is_remote = false
 	_downloading = true
 	_download_panel.visible = true
 	_download_skip.visible = true
+	_download_skip.text = "SKIP"
+	_download_tag.text = "SIMULATED DOWNLOAD · LOCAL CATALOG"
+	_download_tag.add_theme_color_override("font_color", ThemeFactory.AMBER)
+	_download_note.text = "No network is used - the cartridge is copied from the bundled catalog."
 	_install_btn.disabled = true
 	_set_download_progress(0.0)
 	_download_tween = create_tween()
 	_download_tween.tween_method(_set_download_progress, 0.0, 1.0, DOWNLOAD_SECONDS) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_download_tween.tween_callback(_finish_install)
+
+
+## ONLINE catalog: a real HTTPRequest download into user://online_cache,
+## then the cached archive goes through the same verified installer path.
+func _start_remote_download(level: Dictionary) -> void:
+	if _source == null:
+		return
+	_download_is_remote = true
+	_downloading = true
+	_download_seq += 1
+	_download_started_ms = Time.get_ticks_msec()
+	_download_panel.visible = true
+	_download_skip.visible = true
+	_download_skip.text = "CANCEL"
+	_download_tag.text = "DOWNLOADING · %s" % _host_of(str(level.get("payload", "")))
+	_download_tag.add_theme_color_override("font_color", ThemeFactory.CYAN)
+	_download_note.text = "Real download into user://online_cache - project storage verifies the archive before installing."
+	_install_btn.disabled = true
+	_download_bar.value = 0
+	_download_text.text = "Connecting…"
+	var seq := _download_seq
+	var on_progress := func(data: Dictionary) -> void:
+		if seq == _download_seq:
+			_on_payload_progress(data, level)
+	var on_done := func(result: Dictionary) -> void:
+		if seq == _download_seq:
+			_on_payload_done(result, level)
+	_source.fetch_payload(level, on_progress, on_done)
+
+
+## Progress comes from bytes actually written to the cache file, never from a
+## timer. ETA is only shown once a real transfer rate has been measured.
+func _on_payload_progress(data: Dictionary, level: Dictionary) -> void:
+	var bytes := int(data.get("bytes", 0))
+	var elapsed := maxf(0.001, float(data.get("elapsed", 0.0)))
+	var advertised := int(level.get("size_kb", 0)) * 1024
+	var rate := float(bytes) / elapsed
+	if advertised > 0 and _download_bar != null:
+		_download_bar.value = clampf(float(bytes) / float(advertised) * 95.0, 0.0, 95.0)
+	var text := "RECEIVED %s" % Model.fmt_size(int(bytes / 1024.0))
+	if rate > 256.0:
+		text += "  ·  %s/s" % Model.fmt_size(int(rate / 1024.0))
+		if advertised > bytes:
+			text += "  ·  ETA %ds" % int(ceil((advertised - bytes) / rate))
+	else:
+		text += "  ·  measuring speed…"
+	if _download_text != null:
+		_download_text.text = text
+
+
+func _on_payload_done(result: Dictionary, level: Dictionary) -> void:
+	_downloading = false
+	_download_is_remote = false
+	_download_panel.visible = false
+	_download_skip.text = "SKIP"
+	if not bool(result.get("ok", false)):
+		_notify("Download failed: %s" % str(result.get("error", "unknown")))
+		_refresh_list()
+		return
+	var cached := str(result.get("path", ""))
+	if cached == "" or not FileAccess.file_exists(cached):
+		_notify("Download failed: the cached file is missing.")
+		_refresh_list()
+		return
+	_download_bar.value = 100
+	var install_result: Dictionary = _installer.install(level, cached)
+	if bool(install_result.get("ok", false)):
+		_notify("Installed %s from ONLINE → %s" % [
+			str(level.get("title", "")), str(install_result.get("path", "")).get_file()])
+	else:
+		_notify("Install failed: %s" % str(install_result.get("error", "unknown")))
+	_contents_cache.erase(str(level.get("id", "")))
+	_refresh_list()
 
 
 func _set_download_progress(progress: float) -> void:
@@ -838,11 +998,14 @@ func _set_download_progress(progress: float) -> void:
 	if _download_bar != null:
 		_download_bar.value = float(info["percent"])
 	if _download_text != null:
-		_download_text.text = String(info["text"])
+		_download_text.text = str(info["text"])
 
 
 func _skip_download() -> void:
 	if not _downloading:
+		return
+	if _download_is_remote:
+		_cancel_download()
 		return
 	if _download_tween != null and _download_tween.is_valid() and _download_tween.is_running():
 		_download_tween.kill()
@@ -852,6 +1015,7 @@ func _skip_download() -> void:
 
 func _finish_install() -> void:
 	_downloading = false
+	_download_is_remote = false
 	if _download_tween != null:
 		if _download_tween.is_valid() and _download_tween.is_running():
 			_download_tween.kill()
@@ -864,28 +1028,259 @@ func _finish_install() -> void:
 	var result: Dictionary = _installer.install(level)
 	if bool(result.get("ok", false)):
 		if bool(result.get("already", false)):
-			_notify("%s is already installed." % String(level.get("title", "")))
+			_notify("%s is already installed." % str(level.get("title", "")))
 		else:
 			_notify("Installed %s → %s" % [
-				String(level.get("title", "")), String(result.get("path", "")).get_file()])
+				str(level.get("title", "")), str(result.get("path", "")).get_file()])
 	else:
-		_notify("Install failed: %s" % String(result.get("error", "unknown")))
+		_notify("Install failed: %s" % str(result.get("error", "unknown")))
 	_refresh_list()
 
 
 func _cancel_download(announce := true) -> void:
 	if not _downloading:
 		return
+	_download_seq += 1
 	_downloading = false
+	var was_remote := _download_is_remote
+	_download_is_remote = false
 	if _download_tween != null:
 		if _download_tween.is_valid() and _download_tween.is_running():
 			_download_tween.kill()
 		_download_tween = null
 	if _download_panel != null:
 		_download_panel.visible = false
+	if _download_skip != null:
+		_download_skip.text = "SKIP"
 	if announce:
-		_notify("Download cancelled.")
+		_notify("Download cancelled." if was_remote else "Install cancelled.")
 	_refresh_detail()
+
+
+# --------------------------------------------------------------------------
+# Source: LOCAL / ONLINE
+# --------------------------------------------------------------------------
+
+func _request_source(mode: String) -> void:
+	if mode == "online":
+		if _remote_loading:
+			return
+		if _remote_base == "":
+			_notify("Set EZCODE_LEVELS_URL or catalog_url in online_levels.cfg to go online.")
+			_set_source_mode("local")
+			return
+		_start_online_fetch()
+		return
+	# LOCAL: always available, even while an online fetch is still in flight.
+	if _remote_loading:
+		_source_seq += 1
+		_remote_loading = false
+	_set_source_mode("local")
+	_catalog = _local_catalog
+	_source_error = ""
+	_source_status.text = "● LOCAL"
+	_source_status.add_theme_color_override("font_color", ThemeFactory.TEXT_FAINT)
+	_offline_chip_label.text = "OFFLINE"
+	_offline_chip_label.add_theme_color_override("font_color", ThemeFactory.AMBER)
+	_refresh_categories()
+	_refresh_list()
+
+
+func _start_online_fetch() -> void:
+	_remote_loading = true
+	_source_seq += 1
+	var seq := _source_seq
+	_set_source_mode("online")
+	_source_status.text = "◌ CONNECTING…"
+	_source_status.add_theme_color_override("font_color", ThemeFactory.AMBER)
+	_source_status.tooltip_text = SourceScript.catalog_url(_remote_base)
+	_offline_chip_label.text = "CONNECTING"
+	_offline_chip_label.add_theme_color_override("font_color", ThemeFactory.AMBER)
+	_notify("Fetching catalog from %s …" % _host_of(_remote_base))
+	_source.fetch(func(result: Dictionary) -> void:
+		if seq != _source_seq:
+			return
+		_remote_loading = false
+		if bool(result.get("ok", false)):
+			_apply_online_catalog(result["levels"], _remote_base)
+		else:
+			_fallback_to_local(str(result.get("error", "unknown")))
+	)
+
+
+func _apply_online_catalog(levels: Array, base: String, label := "ONLINE") -> void:
+	if base != "":
+		_remote_base = base.strip_edges().trim_suffix("/")
+		_source.base_url = _remote_base
+	_remote_catalog = levels
+	_catalog = SourceScript.merge_catalogs(_remote_catalog, _local_catalog)
+	_source_error = ""
+	_set_source_mode("online")
+	_source_status.text = "● ONLINE · %d" % _remote_catalog.size()
+	_source_status.add_theme_color_override("font_color", ThemeFactory.MINT)
+	_source_status.tooltip_text = _remote_base
+	_offline_chip_label.text = "ONLINE"
+	_offline_chip_label.add_theme_color_override("font_color", ThemeFactory.MINT)
+	_refresh_categories()
+	_refresh_list()
+	_notify("%s catalog: %d levels" % [label, _remote_catalog.size()])
+
+
+## Any failure (bad URL, 404, malformed JSON, no network, timeout) lands here:
+## the LOCAL catalog stays on screen with a visible status.
+func _fallback_to_local(reason: String) -> void:
+	_source_error = reason
+	_remote_catalog.clear()
+	_catalog = _local_catalog
+	_set_source_mode("local")
+	_source_status.text = "▲ OFFLINE · LOCAL"
+	_source_status.add_theme_color_override("font_color", ThemeFactory.RED)
+	_source_status.tooltip_text = reason
+	_offline_chip_label.text = "OFFLINE"
+	_offline_chip_label.add_theme_color_override("font_color", ThemeFactory.AMBER)
+	_refresh_categories()
+	_refresh_list()
+	_notify("Online source failed (%s) - showing LOCAL catalog." % reason)
+
+
+func _set_source_mode(mode: String) -> void:
+	_source_mode = mode
+	for key in _source_buttons:
+		var button: Button = _source_buttons[key]
+		button.set_pressed_no_signal(str(key) == mode)
+
+
+func _update_source_ui() -> void:
+	_set_source_mode(_source_mode)
+	var online: Button = _source_buttons.get("online")
+	if online != null:
+		online.disabled = _remote_base == ""
+		online.tooltip_text = ("Fetch the catalog from %s" % _remote_base) if _remote_base != "" \
+			else "Set EZCODE_LEVELS_URL or catalog_url in online_levels.cfg"
+	var local: Button = _source_buttons.get("local")
+	if local != null:
+		local.tooltip_text = "Use the bundled offline catalog"
+	_source_status.text = "● LOCAL"
+	_source_status.add_theme_color_override("font_color", ThemeFactory.TEXT_FAINT)
+	_offline_chip_label.text = "OFFLINE"
+	_offline_chip_label.add_theme_color_override("font_color", ThemeFactory.AMBER)
+	_offline_chip.tooltip_text = "Connection status: the bundled LOCAL catalog is active."
+
+
+func _is_remote_level(level: Dictionary) -> bool:
+	var payload := str(level.get("payload", ""))
+	return payload.begins_with("https://") or payload.begins_with("http://")
+
+
+func _host_of(url: String) -> String:
+	var u := url.strip_edges().trim_suffix("/")
+	if u.contains("://"):
+		var rest := u.split("://", true, 1)[1]
+		return rest.get_slice("/", 0)
+	return u
+
+
+# --------------------------------------------------------------------------
+# HTTPRequest-backed fetchers (tests and captures inject fakes instead)
+# --------------------------------------------------------------------------
+
+func _make_http_fetcher() -> Callable:
+	return Callable(self, "_http_fetch")
+
+
+func _http_fetch(url: String, done: Callable) -> void:
+	var http := HTTPRequest.new()
+	http.timeout = 10.0
+	add_child(http)
+	http.request_completed.connect(
+		func(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+			http.queue_free()
+			done.call({
+				"ok": result == HTTPRequest.RESULT_SUCCESS,
+				"status": code,
+				"body": body.get_string_from_utf8(),
+				"error": "" if result == HTTPRequest.RESULT_SUCCESS else _http_result_text(result),
+			}))
+	var err := http.request(url)
+	if err != OK:
+		http.queue_free()
+		done.call({"ok": false, "status": 0, "body": "", "error": "Request failed (%s)" % error_string(err)})
+
+
+func _make_http_payload_fetcher() -> Callable:
+	return Callable(self, "_http_download_payload")
+
+
+func _http_download_payload(url: String, cache_path: String, on_progress: Callable, done: Callable) -> void:
+	DirAccess.make_dir_recursive_absolute(cache_path.get_base_dir())
+	if FileAccess.file_exists(cache_path):
+		DirAccess.remove_absolute(cache_path)
+	var started := Time.get_ticks_msec()
+	var http := HTTPRequest.new()
+	http.timeout = 20.0
+	http.download_file = cache_path
+	add_child(http)
+
+	var poll := Timer.new()
+	poll.wait_time = 0.2
+	poll.timeout.connect(func() -> void:
+		if is_instance_valid(http):
+			on_progress.call({
+				"bytes": _file_size(cache_path),
+				"elapsed": (Time.get_ticks_msec() - started) / 1000.0,
+			}))
+	add_child(poll)
+	poll.start()
+
+	http.request_completed.connect(
+		func(result: int, code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
+			poll.stop()
+			poll.queue_free()
+			var bytes := _file_size(cache_path)
+			on_progress.call({"bytes": bytes, "elapsed": (Time.get_ticks_msec() - started) / 1000.0})
+			if result == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300:
+				done.call({"ok": true, "status": code, "path": cache_path, "error": ""})
+			else:
+				if FileAccess.file_exists(cache_path):
+					DirAccess.remove_absolute(cache_path)
+				var reason := _http_result_text(result) if result != HTTPRequest.RESULT_SUCCESS \
+					else "HTTP %d" % code
+				done.call({"ok": false, "status": code, "path": "", "error": reason})
+			http.queue_free())
+
+	var err := http.request(url)
+	if err != OK:
+		poll.stop()
+		poll.queue_free()
+		http.queue_free()
+		done.call({"ok": false, "status": 0, "path": "", "error": "Request failed (%s)" % error_string(err)})
+
+
+func _http_result_text(result: int) -> String:
+	match result:
+		HTTPRequest.RESULT_CANT_CONNECT:
+			return "Cannot connect."
+		HTTPRequest.RESULT_CANT_RESOLVE:
+			return "Cannot resolve host."
+		HTTPRequest.RESULT_CONNECTION_ERROR:
+			return "Connection error."
+		HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR:
+			return "TLS handshake failed."
+		HTTPRequest.RESULT_NO_RESPONSE:
+			return "No response."
+		HTTPRequest.RESULT_TIMEOUT:
+			return "Request timed out."
+		_:
+			return "Network error (%d)." % result
+
+
+func _file_size(path: String) -> int:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return 0
+	var n := f.get_length()
+	f.close()
+	return n
 
 
 func _play_selected() -> void:
@@ -1225,10 +1620,36 @@ func _apply_debug_extra() -> void:
 		"downloading":
 			_select_index(0)
 			_show_frozen_download(0.62)
+		"online":
+			_apply_online_capture()
+		"online_error":
+			_remote_base = _remote_base if _remote_base != "" else "https://levels.example.dev"
+			_source.base_url = _remote_base
+			_fallback_to_local("Cannot resolve host (levels.example.dev).")
 		"empty":
 			if _search != null:
 				_search.text = "zzzz"
 				_on_search_changed("zzzz")
+
+
+## --extra=online: the ONLINE source state with sample data, no network.
+func _apply_online_capture() -> void:
+	_remote_base = _remote_base if _remote_base != "" else "https://levels.example.dev"
+	_source.base_url = _remote_base
+	var raw: Array = []
+	for level in _local_catalog:
+		var copy: Dictionary = level.duplicate(true)
+		copy["payload"] = Model.join_url(_remote_base, "levels/%s.ezp" % str(level.get("id", "")))
+		raw.append(copy)
+	raw.append({
+		"id": "orbit_kitchen", "title": "Orbit Kitchen", "author": "gravitychef",
+		"category": "Puzzle",
+		"description": "Cook in zero-g: flip pancakes around a black hole and plate them before the orbit decays.",
+		"tags": ["Puzzle", "Space", "Cozy"], "likes": 88, "size_kb": 3,
+		"updated": "2026-12-01", "version": "0.4",
+	})
+	_apply_online_catalog(Model.parse_catalog(raw, _remote_base), _remote_base, "SAMPLE ONLINE")
+	_notify("Sample ONLINE catalog for this capture - no network was used.")
 
 
 func _select_index(index: int) -> void:
