@@ -11,6 +11,8 @@ const GraphCompiler := preload("res://src/preview/graph_compiler.gd")
 const CanvasNode := preload("res://src/preview/game_canvas.gd")
 const LogModel := preload("res://src/preview/log_model.gd")
 const Style := preload("res://src/preview/preview_style.gd")
+const Players := preload("res://src/preview/players.gd")
+const Boot := preload("res://src/preview/preview_boot.gd")
 
 
 ## Minimal LuaHost stand-in that records the calls the runner makes.
@@ -443,3 +445,216 @@ func test_preview_text_contrast_budget() -> void:
 	assert_gt(Style.contrast_ratio(Style.SOURCE_TEXT, Style.DRAWER_BG), 7.0)
 	assert_gt(Style.contrast_ratio(Style.LINE_NUMBER, Style.DRAWER_BG), 4.5)
 	assert_gt(Style.contrast_ratio(Style.TEXT_MID, Style.DRAWER_BG), 4.5)
+
+
+# --------------------------------------------------------------------------
+# Local multiplayer: device assignment
+# --------------------------------------------------------------------------
+
+func test_player_assignment() -> void:
+	var p = Players.new()
+	# no pads -> keyboard is player 1
+	p.set_pads([])
+	assert_eq(p.count(), 1)
+	assert_true(p.is_keyboard(1))
+	assert_eq(p.device_for(1), Players.KEYBOARD)
+	# one pad
+	p.set_pads([3])
+	assert_eq(p.count(), 1)
+	assert_eq(p.device_for(1), 3)
+	assert_false(p.is_keyboard(1))
+	# pads fill players in order
+	p.set_pads([0, 2])
+	assert_eq(p.count(), 2)
+	assert_eq(p.device_for(1), 0)
+	assert_eq(p.device_for(2), 2)
+	# four pads
+	p.set_pads([0, 1, 2, 3])
+	assert_eq(p.count(), 4)
+	assert_eq(p.device_for(4), 3)
+	# never more than four players
+	p.set_pads([0, 1, 2, 3, 4, 5])
+	assert_eq(p.count(), 4)
+	# all pads disconnected -> keyboard comes back
+	p.set_pads([])
+	assert_eq(p.count(), 1)
+	assert_true(p.is_keyboard(1))
+
+
+func test_per_player_input_with_fake_devices() -> void:
+	var p = Players.new()
+	p.set_pads([0, 1])
+	p.joy_axis = func(device: int, axis: int) -> float:
+		if axis == JOY_AXIS_LEFT_X:
+			return -1.0 if device == 0 else 1.0
+		return 0.0
+	p.joy_button = func(device: int, button: int) -> bool:
+		return device == 1 and button == JOY_BUTTON_B
+	assert_eq(p.direction(1), Vector2(-1, 0))
+	assert_eq(p.direction(2), Vector2(1, 0))
+	assert_false(p.button(1, "a"))
+	assert_true(p.button(2, "a"))
+	# unassigned players are safe
+	assert_eq(p.direction(4), Vector2.ZERO)
+	assert_false(p.button(4, "a"))
+
+
+func test_keyboard_player_input() -> void:
+	var p = Players.new()
+	p.set_pads([])
+	p.key_down = func(code: int) -> bool:
+		return code == KEY_LEFT or code == KEY_SPACE
+	assert_eq(p.direction(1), Vector2(-1, 0))
+	assert_true(p.button(1, "a"))
+	assert_false(p.button(1, "b"))
+	assert_true(p.key(1, "left"))
+
+
+func test_player_colors_and_mapping() -> void:
+	var p = Players.new()
+	assert_eq(p.color_index(1), Players.COLORS[0])
+	assert_eq(p.color_index(4), Players.COLORS[3])
+	assert_eq(p.color_index(9), Players.COLORS[3], "colors clamp to P4")
+	p.set_pads([])
+	assert_eq(p.mapping_text(), "P1 keyboard")
+	p.set_pads([0, 1])
+	assert_eq(p.mapping_text(), "P1 pad 0 · P2 pad 1")
+
+
+# --------------------------------------------------------------------------
+# Local multiplayer: Lua API surface
+# --------------------------------------------------------------------------
+
+func test_multiplayer_api_surface() -> void:
+	var buf = DrawBuffer.new()
+	var canvas = CanvasNode.new()
+	canvas.size = Vector2(1280, 720)
+	var p = Players.new()
+	p.set_pads([0, 1])
+	p.joy_axis = func(device: int, axis: int) -> float:
+		if axis == JOY_AXIS_LEFT_X:
+			return -1.0 if device == 0 else 1.0
+		return 0.0
+	p.joy_button = func(device: int, button: int) -> bool:
+		return device == 0 and button == JOY_BUTTON_B
+	var api = GameAPI.new(buf, ProjectData.new_demo(), null, p, canvas)
+	var funcs := api.build_api()
+	for name in ["players", "player_color", "split", "camera"]:
+		assert_true(funcs.has(name), "missing %s" % name)
+	assert_eq(funcs["players"].call(), 2)
+	# backwards compatible single-argument btn/key
+	assert_eq(funcs["btn"].call("left"), Vector2(-1, 0))
+	assert_eq(funcs["btn"].call(2, "left"), Vector2(1, 0))
+	assert_true(funcs["btn"].call(1, "a"))
+	assert_false(funcs["btn"].call(2, "a"))
+	assert_true(funcs["key"].call(1, "left"))
+	assert_eq(funcs["player_color"].call(3), Players.COLORS[2])
+	funcs["split"].call("horizontal")
+	assert_eq(canvas.split_mode, "horizontal")
+	funcs["camera"].call(2, 10, 4)
+	assert_eq(canvas.camera_offset(2), Vector2(10, 4))
+	canvas.free()
+
+
+# --------------------------------------------------------------------------
+# Splitscreen layout
+# --------------------------------------------------------------------------
+
+func test_split_layout_rects() -> void:
+	var one: Array = CanvasNode.split_rects(1, "vertical")
+	assert_eq(one.size(), 1)
+	assert_eq(one[0], Rect2(0, 0, 640, 360), "a single player is never split")
+	var two: Array = CanvasNode.split_rects(2, "vertical")
+	assert_eq(two.size(), 2)
+	assert_eq(two[0], Rect2(0, 0, 320, 360))
+	assert_eq(two[1], Rect2(320, 0, 320, 360))
+	var three: Array = CanvasNode.split_rects(3, "vertical")
+	assert_eq(three.size(), 3)
+	assert_eq(int(three[0].size.x), 214, "remainder goes to the first viewport")
+	assert_eq(int(three[0].size.x + three[1].size.x + three[2].size.x), 640)
+	var two_h: Array = CanvasNode.split_rects(2, "horizontal")
+	assert_eq(two_h[1], Rect2(0, 180, 640, 180))
+	var four_h: Array = CanvasNode.split_rects(4, "horizontal")
+	assert_eq(four_h.size(), 4)
+	assert_eq(four_h[3], Rect2(0, 270, 640, 90))
+	var four_v: Array = CanvasNode.split_rects(4, "vertical")
+	assert_eq(four_v[3], Rect2(480, 0, 160, 360))
+
+
+func test_split_canvas_applies_cameras() -> void:
+	var canvas = CanvasNode.new()
+	canvas.size = Vector2(1280, 720)
+	canvas.set_players(2)
+	canvas.set_split("vertical")
+	assert_eq(canvas.split_mode, "vertical")
+	canvas.set_camera(2, Vector2(30, 5))
+	assert_eq(canvas.camera_offset(2), Vector2(30, 5))
+	canvas.set_split("none")
+	assert_eq(canvas.split_mode, "none")
+	canvas.free()
+
+
+# --------------------------------------------------------------------------
+# Sample games
+# --------------------------------------------------------------------------
+
+func test_samples_exist() -> void:
+	for name in ["split_duel", "arena_brawl"]:
+		var path := "res://src/preview/samples/%s.lua" % name
+		assert_true(FileAccess.file_exists(path), path)
+		var src := FileAccess.get_file_as_string(path)
+		assert_true(src.contains("function update(dt)"), name)
+		assert_true(src.contains("function draw()"), name)
+		assert_true(src.contains("player_color("), name)
+
+
+func _real_lua_host():
+	var path := "res://src/lua/lua_host_impl.gd"
+	if not ResourceLoader.exists(path):
+		return null
+	var script = load(path)
+	if script == null:
+		return null
+	var host = script.new()
+	if host == null or not host.is_available():
+		return null
+	return host
+
+
+func test_samples_run_on_lua_host() -> void:
+	var host = _real_lua_host()
+	if host == null:
+		return  # native Lua runtime not built in this environment
+	for sample in [["split_duel", 2], ["arena_brawl", 4]]:
+		var name: String = sample[0]
+		var pad_count: int = sample[1]
+		var buf = DrawBuffer.new()
+		var canvas = CanvasNode.new()
+		canvas.size = Vector2(1280, 720)
+		var p = Players.new()
+		var pads: Array = []
+		for i in pad_count:
+			pads.append(i)
+		p.set_pads(pads)
+		p.joy_axis = func(_device: int, axis: int) -> float:
+			return 1.0 if axis == JOY_AXIS_LEFT_X else 0.0
+		# keep the API object alive: its Callables are what Lua calls
+		var game_api = GameAPI.new(buf, ProjectData.new_demo(), null, p, canvas)
+		var api = game_api.build_api()
+		var errors: Array = []
+		host.runtime_error.connect(func(message: String, line: int) -> void:
+			errors.append("%s:%d" % [message, line]))
+		host.start(api)
+		var shim: Dictionary = host.run_source(Boot.BTN_SHIM, "boot.lua")
+		assert_true(bool(shim.get("ok", false)), "%s shim: %s" % [name, shim.get("error", "")])
+		var source := FileAccess.get_file_as_string("res://src/preview/samples/%s.lua" % name)
+		var res: Dictionary = host.run_source(source, name + ".lua")
+		assert_true(bool(res.get("ok", false)), "%s: %s" % [name, res.get("error", "")])
+		for i in 8:
+			host.frame(1.0 / 60.0)
+		assert_eq(errors, [], "%s errors: %s" % [name, errors])
+		assert_gt(float(buf.commands.size()), 0.0, name)
+		if name == "split_duel":
+			assert_eq(canvas.split_mode, "vertical")
+		host.stop()
+		canvas.free()

@@ -15,27 +15,19 @@ const CanvasNode := preload("res://src/preview/game_canvas.gd")
 const GraphCompiler := preload("res://src/preview/graph_compiler.gd")
 const LogModel := preload("res://src/preview/log_model.gd")
 const Style := preload("res://src/preview/preview_style.gd")
+const Players := preload("res://src/preview/players.gd")
+const Boot := preload("res://src/preview/preview_boot.gd")
 
 const FRAME_STEP := 1.0 / 60.0
 const HUD_REFRESH := 0.12
 ## Integer zoom steps offered by the Zoom button: auto-fit then 1x..6x.
 const ZOOM_STEPS: Array[int] = [0, 1, 2, 3, 4, 6]
 
-## Compatibility shim, loaded before the project's own scripts.
-## The Godot->Lua bridge returns a single value per call, but the shared
-## demo API expects `local ax, ay = btn("left")`. If btn() hands back a
-## Vector2-style table, unpack it into two numbers; if a future bridge
-## already returns two values, pass them through untouched.
-const BOOT_SHIM := """local _preview_btn = btn
-if _preview_btn then
-  function btn(name)
-    local a, b = _preview_btn(name)
-    if b ~= nil then return a, b end
-    if type(a) == "table" and a.x ~= nil then return a.x, a.y end
-    return a
-  end
-end
-"""
+## Samples shipped with the preview, loaded through the drawer picker.
+const SAMPLES := {
+	"split_duel": {"label": "Split Duel (2P)", "path": "res://src/preview/samples/split_duel.lua"},
+	"arena_brawl": {"label": "Arena Brawl (4P)", "path": "res://src/preview/samples/arena_brawl.lua"},
+}
 
 var _runner
 var _buffer
@@ -43,7 +35,10 @@ var _api
 var _audio: AudioStreamPlayer
 var _canvas
 var _log
+var _players
 var _hot_timer: Timer
+var _project_entry := ""
+var _samples_popup: PopupMenu
 
 # Chrome -------------------------------------------------------------------
 var _top_bar: PanelContainer
@@ -67,6 +62,8 @@ var _zoom_button: Button
 var _full_button: Button
 var _auto_button: Button
 var _hot_label: Label
+var _players_label: Label
+var _samples_button: Button
 var _hud_labels := {}
 var _log_list: ItemList
 var _log_meta: Label
@@ -78,6 +75,10 @@ var _full_hint: Label
 
 var _cinema := false
 var _drawer_open := true
+## Set when the user toggles the log manually; stops the auto-close below.
+var _drawer_pinned := false
+var _last_split := "none"
+var _last_players := 1
 var _zoom_index := 0
 var _accum := 0.0
 var _hud_timer := 0.0
@@ -91,6 +92,9 @@ func _ready() -> void:
 	visible = false
 	_buffer = DrawBuffer.new()
 	_log = LogModel.new()
+	_players = Players.new()
+	_players.set_pads(Input.get_connected_joypads())
+	_project_entry = App.project.entry_script if App.project != null else "main.lua"
 	_audio = AudioStreamPlayer.new()
 	_audio.name = "GameAudio"
 	add_child(_audio)
@@ -100,8 +104,14 @@ func _ready() -> void:
 	_update_status_chip()
 	_update_buttons()
 	_render_source(App.project.entry_script if App.project != null else "main.lua", 1)
-	if String(App.debug_flags.get("extra", "")) == "preview":
+	Input.joy_connection_changed.connect(_on_joy_connection_changed)
+	var extra := String(App.debug_flags.get("extra", ""))
+	if extra == "preview":
 		call_deferred("_start_preview")
+	elif extra == "splitscreen_2p" or extra == "preview_2p":
+		call_deferred("_capture_multiplayer", 2)
+	elif extra == "arena_4p" or extra == "preview_4p":
+		call_deferred("_capture_multiplayer", 4)
 
 
 func _exit_tree() -> void:
@@ -133,7 +143,7 @@ func _connect_app() -> void:
 
 func _build_api() -> Dictionary:
 	_buffer.clear()
-	_api = GameAPI.new(_buffer, App.project, _audio)
+	_api = GameAPI.new(_buffer, App.project, _audio, _players, _canvas)
 	return _api.build_api()
 
 
@@ -143,7 +153,7 @@ func _collect_sources() -> Dictionary:
 	var sources := {}
 	if App.project == null:
 		return sources
-	sources["__preview_boot.lua"] = BOOT_SHIM
+	sources["__preview_boot.lua"] = Boot.BTN_SHIM
 	for name in App.project.scripts:
 		sources[String(name)] = String(App.project.scripts[name])
 	for graph_name in App.project.graphs:
@@ -285,12 +295,12 @@ func _build_top_bar() -> PanelContainer:
 	_status_panel.add_child(status_row)
 	row.add_child(_status_panel)
 
-	_hot_label = Label.new()
-	_hot_label.text = "auto reload"
-	_hot_label.add_theme_font_size_override("font_size", 12)
-	_hot_label.add_theme_color_override("font_color", Style.TEXT_LO)
-	_hot_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(_hot_label)
+	_players_label = Label.new()
+	_players_label.text = _players.mapping_text()
+	_players_label.add_theme_font_size_override("font_size", 12)
+	_players_label.add_theme_color_override("font_color", ThemeFactory.MINT)
+	_players_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_players_label)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -408,6 +418,21 @@ func _build_drawer() -> PanelContainer:
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(gap)
+	_samples_button = Button.new()
+	_samples_button.text = "Samples"
+	_samples_button.theme_type_variation = "GhostButton"
+	_samples_button.focus_mode = Control.FOCUS_ALL
+	_samples_button.custom_minimum_size = Vector2(0, 24)
+	_samples_button.add_theme_font_size_override("font_size", 11)
+	_samples_button.pressed.connect(_open_samples)
+	head.add_child(_samples_button)
+	_hot_label = Label.new()
+	_hot_label.text = "auto"
+	_hot_label.add_theme_font_size_override("font_size", 11)
+	_hot_label.add_theme_color_override("font_color", Style.TEXT_LO)
+	_hot_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_hot_label.clip_text = true
+	head.add_child(_hot_label)
 	_auto_button = Button.new()
 	_auto_button.text = "Auto"
 	_auto_button.toggle_mode = true
@@ -492,6 +517,14 @@ func _build_drawer() -> PanelContainer:
 	if mono != null:
 		_source_view.add_theme_font_override("normal_font", mono)
 	v.add_child(_source_view)
+
+	_samples_popup = PopupMenu.new()
+	_samples_popup.add_item("Project entry", 0)
+	_samples_popup.add_separator()
+	_samples_popup.add_item(String(SAMPLES["split_duel"].label), 1)
+	_samples_popup.add_item(String(SAMPLES["arena_brawl"].label), 2)
+	_samples_popup.id_pressed.connect(_on_sample_chosen)
+	add_child(_samples_popup)
 	return panel
 
 
@@ -508,7 +541,7 @@ func _bar_box(bottom: bool) -> StyleBoxFlat:
 
 func _on_viewport_resized() -> void:
 	if _canvas != null:
-		_canvas.queue_redraw()
+		_canvas.refresh()
 	_update_caption()
 	_update_hud()
 
@@ -548,8 +581,9 @@ func _start_preview() -> void:
 	_log.clear()
 	_refresh_log_list()
 	_buffer.clear()
-	_canvas.placeholder_text = ""
-	_canvas.placeholder_hint = ""
+	_canvas.set_placeholder("", "")
+	_canvas.set_players(_players.count())
+	_update_players_label()
 	if App.project != null:
 		_runner.entry_name = App.project.entry_script
 		_title.text = App.project.project_name
@@ -617,7 +651,7 @@ func _step_frame() -> void:
 	if _runner == null:
 		return
 	if _runner.step(FRAME_STEP):
-		_canvas.queue_redraw()
+		_canvas.redraw()
 		_update_hud()
 
 
@@ -627,7 +661,7 @@ func _on_auto_toggled(on: bool) -> void:
 	_runner.hot_reload_enabled = on
 	_runner.manual_reload = not on
 	_auto_button.text = "Auto" if on else "Manual"
-	_hot_label.text = "auto reload" if on else "manual reload"
+	_hot_label.text = "auto" if on else "manual"
 
 
 func _cycle_zoom() -> void:
@@ -635,13 +669,102 @@ func _cycle_zoom() -> void:
 	_canvas.fixed_scale = ZOOM_STEPS[_zoom_index]
 	_zoom_button.text = "Zoom %s" % _zoom_label()
 	_update_caption()
-	_canvas.queue_redraw()
+	_canvas.refresh()
 	_update_hud()
 
 
 func _zoom_label() -> String:
 	var step: int = ZOOM_STEPS[_zoom_index]
 	return "auto" if step == 0 else "%dx" % step
+
+
+# --------------------------------------------------------------------------
+# Local multiplayer
+# --------------------------------------------------------------------------
+
+func _update_players_label() -> void:
+	if _players_label != null and _players != null:
+		_players_label.text = _players.mapping_text()
+
+
+func _on_joy_connection_changed(device: int, connected: bool) -> void:
+	if _players == null:
+		return
+	_players.set_pads(Input.get_connected_joypads())
+	_canvas.set_players(_players.count())
+	_update_players_label()
+	_log_add(LogModel.INFO, "pad %d %s · %d player(s)" % [
+		device, "connected" if connected else "disconnected", _players.count()])
+
+
+## Fake pads + deterministic stick input for the capture harness
+## (--extra=splitscreen_2p / arena_4p).
+func _simulate_pads(n: int) -> void:
+	var pads: Array = []
+	for i in n:
+		pads.append(i)
+	_players.set_pads(pads)
+	_players.joy_axis = func(device: int, axis: int) -> float:
+		if axis == JOY_AXIS_LEFT_X:
+			return [-0.8, 0.8, 0.0, 0.0][clampi(device, 0, 3)]
+		if axis == JOY_AXIS_LEFT_Y:
+			return [0.0, 0.0, -0.8, 0.8][clampi(device, 0, 3)]
+		return 0.0
+	_players.joy_button = func(_device: int, _button: int) -> bool:
+		return false
+	_canvas.set_players(_players.count())
+	_update_players_label()
+
+
+func _capture_multiplayer(n: int) -> void:
+	_simulate_pads(n)
+	_load_sample("split_duel" if n == 2 else "arena_brawl")
+
+
+# --------------------------------------------------------------------------
+# Samples
+# --------------------------------------------------------------------------
+
+func _open_samples() -> void:
+	if _samples_popup == null:
+		return
+	var pos := _samples_button.get_screen_position() + Vector2(0, _samples_button.size.y)
+	_samples_popup.position = Vector2i(pos)
+	_samples_popup.reset_size()
+	_samples_popup.popup()
+
+
+func _on_sample_chosen(id: int) -> void:
+	match id:
+		0:
+			_run_project_entry()
+		1:
+			_load_sample("split_duel")
+		2:
+			_load_sample("arena_brawl")
+
+
+## Load a sample into the project and run it (entry = samples/<name>.lua).
+func _load_sample(sample_name: String) -> void:
+	if App.project == null or not SAMPLES.has(sample_name):
+		return
+	var def: Dictionary = SAMPLES[sample_name]
+	var source := FileAccess.get_file_as_string(String(def.path))
+	if source.strip_edges() == "":
+		_log_add(LogModel.WARN, "sample not found: %s" % String(def.path))
+		return
+	var script_path := "samples/%s.lua" % sample_name
+	App.project.scripts[script_path] = source
+	App.project.entry_script = script_path
+	_log_add(LogModel.INFO, "sample loaded: %s" % String(def.label))
+	_start_preview()
+
+
+func _run_project_entry() -> void:
+	if App.project == null:
+		return
+	App.project.entry_script = _project_entry
+	_start_preview()
 
 
 # --------------------------------------------------------------------------
@@ -665,6 +788,9 @@ func _on_project_changed() -> void:
 		return
 	_title.text = App.project.project_name
 	_canvas.project = App.project
+	_canvas.refresh()
+	if not App.project.entry_script.begins_with("samples/"):
+		_project_entry = App.project.entry_script
 	if _runner != null:
 		_runner.entry_name = App.project.entry_script
 
@@ -683,18 +809,16 @@ func _on_state_changed(state: StringName) -> void:
 	})
 	_update_buttons()
 	_update_status_chip()
-	_canvas.queue_redraw()
+	_canvas.redraw()
 	if state == Runner.STATE_RUNNING:
 		_set_run_error(false)
-		_canvas.placeholder_text = ""
-		_canvas.placeholder_hint = ""
+		_canvas.set_placeholder("", "")
 
 
 func _on_error_reported(message: String, line: int) -> void:
 	if _runner.offline:
-		_canvas.placeholder_text = "LUA RUNTIME OFFLINE"
-		_canvas.placeholder_hint = "The preview lights up when the Lua runtime is installed."
-		_canvas.queue_redraw()
+		_canvas.set_placeholder("LUA RUNTIME OFFLINE",
+				"The preview lights up when the Lua runtime is installed.")
 		_log_add(LogModel.WARN, message, "The preview UI keeps working without the runtime.")
 		_set_status("OFFLINE", ThemeFactory.AMBER)
 		_set_run_error(false)
@@ -722,6 +846,16 @@ func _on_reloaded(elapsed_ms: int, reason: String) -> void:
 func _process(delta: float) -> void:
 	if not visible or _runner == null:
 		return
+	# Splitscreen / multiplayer needs the room: collapse the drawer once,
+	# unless the player pinned it open.
+	var split_now: String = _canvas.split_mode
+	var players_now: int = _players.count()
+	if split_now != _last_split or players_now != _last_players:
+		_last_split = split_now
+		_last_players = players_now
+		if not _drawer_pinned and _drawer_open and (split_now != "none" or players_now > 1):
+			_drawer_open = false
+			_apply_layout()
 	if _runner.is_running():
 		_accum += minf(delta, 0.25)
 		var steps := 0
@@ -731,7 +865,7 @@ func _process(delta: float) -> void:
 			steps += 1
 		if steps == 4:
 			_accum = 0.0
-		_canvas.queue_redraw()
+		_canvas.redraw()
 	_hud_timer -= delta
 	if _hud_timer <= 0.0:
 		_hud_timer = HUD_REFRESH
@@ -989,6 +1123,7 @@ func _hide_overlay() -> void:
 
 func _toggle_drawer() -> void:
 	_drawer_open = not _drawer_open
+	_drawer_pinned = true
 	_apply_layout()
 
 

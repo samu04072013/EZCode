@@ -6,22 +6,54 @@ extends RefCounted
 ## singleton or plays a short chip beep - Lua never touches the scene tree.
 ## The dictionary built by build_api() is what the runner hands to
 ## LuaHost.start(api).
+##
+## --------------------------------------------------------------------------
+## Game API (Lua global name -> Godot Callable)
+## --------------------------------------------------------------------------
+## Drawing, sound and time (single player and multiplayer):
+##   cls(c)                    clear the screen to a palette index
+##   rectfill(x, y, w, h, c)    filled rect
+##   circfill(x, y, r, c)       filled circle
+##   print(text, x, y, c)      text (no x/y = terminal cursor)
+##   spr(id, x, y) / sprite(...) draw a project sprite
+##   sfx(id)                   play a project sound as a chip beep
+##   time()                    seconds since the preview started
+##
+## Local multiplayer (1-4 players, see PreviewPlayers):
+##   players()                 number of active local players (1-4)
+##   btn(player, name)         direction -> dx, dy ; face button -> bool.
+##                             btn("left") means player 1 (backwards compatible)
+##   key(player, name)         keyboard key for the keyboard player; pads fall
+##                             back to the matching face button
+##   player_color(player)      palette index for that player (6, 11, 13, 8)
+##   split(mode)               "none" | "vertical" | "horizontal"
+##   camera(player, x, y)      per-player camera offset; each player viewport is
+##                             clipped to its share of the 640x360 canvas
+## --------------------------------------------------------------------------
+
+const PlayersScript := preload("res://src/preview/players.gd")
 
 const FONT_LINE := 18.0
 
 var buffer
 var project
 var audio: AudioStreamPlayer
+## Optional PreviewPlayers / PreviewCanvas for local multiplayer.
+var player_input
+var screen
 var start_ms := 0
 
 var _cursor := Vector2.ZERO
 var _beep_cache := {}
 
 
-func _init(draw_buffer, project_data = null, audio_player: AudioStreamPlayer = null) -> void:
+func _init(draw_buffer, project_data = null, audio_player: AudioStreamPlayer = null,
+		player_manager = null, game_screen = null) -> void:
 	buffer = draw_buffer
 	project = project_data
 	audio = audio_player
+	player_input = player_manager
+	screen = game_screen
 	start_ms = Time.get_ticks_msec()
 
 
@@ -39,6 +71,10 @@ func build_api() -> Dictionary:
 	api["btn"] = Callable(self, "btn")
 	api["key"] = Callable(self, "key")
 	api["time"] = Callable(self, "time_seconds")
+	api["players"] = Callable(self, "players")
+	api["player_color"] = Callable(self, "player_color")
+	api["split"] = Callable(self, "split")
+	api["camera"] = Callable(self, "camera")
 	return api
 
 
@@ -125,10 +161,53 @@ func _beep(freq: float, duration: float) -> AudioStreamWAV:
 # Input and time
 # --------------------------------------------------------------------------
 
-## btn("left") returns the full stick/d-pad vector so Lua can unpack it as
-## `local ax, ay = btn("left")`; face buttons return booleans.
-func btn(name: Variant = "") -> Variant:
-	var n := String(name).to_lower()
+## players() -> number of active local players (always at least 1).
+func players() -> int:
+	if player_input != null:
+		return maxi(1, player_input.count())
+	return 1
+
+
+## player_color(player) -> palette index for that player slot.
+func player_color(player: Variant = 1) -> int:
+	var i := clampi(_as_int(player), 1, 4)
+	if player_input != null:
+		return player_input.color_index(i)
+	return PlayersScript.COLORS[i - 1]
+
+
+## split("none" | "vertical" | "horizontal") -> the applied split mode.
+func split(mode: Variant = "none") -> String:
+	if screen == null:
+		return String(mode)
+	screen.set_split(String(mode))
+	return screen.split_mode
+
+
+## camera(player, x, y) -> per-player camera offset in world pixels.
+func camera(player: Variant = 1, x: Variant = 0, y: Variant = 0) -> void:
+	if screen == null:
+		return
+	screen.set_camera(_as_int(player), Vector2(float(x), float(y)))
+
+
+## btn(player, name) -> dx, dy for directions, bool for face buttons.
+## btn("left") addresses player 1, keeping the single-player API unchanged.
+func btn(a: Variant = "", b: Variant = "") -> Variant:
+	var player := 1
+	var name := str(a)
+	if b != null and str(b) != "":
+		player = maxi(1, _as_int(a))
+		name = str(b)
+	var n := name.to_lower()
+	if player_input != null:
+		match n:
+			"", "any", "dir", "dpad", "stick", "move", "left", "right", "up", "down":
+				return player_input.direction(player)
+			"a", "accept", "b", "cancel", "run", "pause", "start", "select", "x", "y":
+				return player_input.button(player, n)
+		return player_input.direction(player).length() > 0.0
+	# No player manager: the original single-player input path.
 	match n:
 		"", "any", "dir", "dpad", "stick", "move", "left", "right", "up", "down":
 			return _direction()
@@ -137,8 +216,16 @@ func btn(name: Variant = "") -> Variant:
 	return _direction().length() > 0.0
 
 
-func key(name: Variant = "") -> bool:
-	var code := _key_code(String(name).to_lower())
+## key(player, name) -> bool. key("space") addresses player 1.
+func key(a: Variant = "", b: Variant = "") -> bool:
+	var player := 1
+	var name := str(a)
+	if b != null and str(b) != "":
+		player = maxi(1, _as_int(a))
+		name = str(b)
+	if player_input != null:
+		return player_input.key(player, name)
+	var code := _key_code(name.to_lower())
 	return code != KEY_NONE and Input.is_key_pressed(code)
 
 
