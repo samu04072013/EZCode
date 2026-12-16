@@ -20,6 +20,14 @@ docker build -t ezcode-levels server/
 docker run -p 8080:8080 -v ezcode-data:/data ezcode-levels
 ```
 
+Docker Compose:
+
+```bash
+cd server
+docker compose up -d
+# change the host port with EZCODE_PORT=9090 docker compose up -d
+```
+
 Systemd example:
 
 ```ini

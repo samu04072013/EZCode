@@ -1,0 +1,20 @@
+services:
+  levels:
+    build: .
+    image: ezcode-levels:latest
+    container_name: ezcode-levels
+    ports:
+      - "${EZCODE_PORT:-8080}:8080"
+    volumes:
+      - ezcode-data:/data
+    environment:
+      EZCODE_DATA_DIR: /data
+      EZCODE_SERVER_HOST: 0.0.0.0
+      EZCODE_SERVER_PORT: "8080"
+      EZCODE_MAX_LEVEL_MB: "${EZCODE_MAX_LEVEL_MB:-8}"
+      EZCODE_MAX_LEVELS: "${EZCODE_MAX_LEVELS:-500}"
+      EZCODE_WRITE_RATE: "${EZCODE_WRITE_RATE:-30}"
+    restart: unless-stopped
+
+volumes:
+  ezcode-data:
