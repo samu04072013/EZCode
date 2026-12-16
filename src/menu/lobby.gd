@@ -1,5 +1,5 @@
 extends Control
-## LAN lobby shared by ONLINE PLAY and ONLINE CO-OP.
+## LAN lobby used by ONLINE PLAY (local co-op runs in the editor preview).
 ##
 ## Real networking on top of [ENetMultiplayerPeer] and Godot's high-level
 ## multiplayer API: the host owns the roster, clients request a join, everyone
@@ -88,11 +88,11 @@ var _session_note: Label
 # --------------------------------------------------------------------------
 
 static func mode_title_for(is_coop: bool) -> String:
-	return "ONLINE CO-OP" if is_coop else "ONLINE PLAY"
+	return "LOCAL CO-OP" if is_coop else "ONLINE PLAY"
 
 
 static func mode_subtitle_for(is_coop: bool) -> String:
-	return "CO-OP LOBBY" if is_coop else "LAN LOBBY"
+	return "ONE SYSTEM · MULTIPLE CONTROLLERS" if is_coop else "LAN LOBBY"
 
 
 static func session_title_for(count: int) -> String:

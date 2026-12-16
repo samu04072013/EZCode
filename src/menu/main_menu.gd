@@ -32,9 +32,9 @@ const FEATURES: Array[Dictionary] = [
 		"icon": "create", "accent": ThemeFactory.MINT},
 	{"id": "play", "title": "ONLINE PLAY", "desc": "Host or join a LAN lobby and play with friends",
 		"icon": "play", "accent": ThemeFactory.CYAN},
-	{"id": "coop", "title": "ONLINE CO-OP", "desc": "The same LAN lobby, labelled for co-op sessions",
+	{"id": "coop", "title": "LOCAL CO-OP", "desc": "Same system, up to 4 controllers",
 		"icon": "coop", "accent": ThemeFactory.VIOLET},
-	{"id": "levels", "title": "ONLINE LEVELS", "desc": "Browse community levels - offline catalog for now",
+	{"id": "levels", "title": "ONLINE LEVELS", "desc": "Browse and share levels from self-hosted servers",
 		"icon": "levels", "accent": ThemeFactory.AMBER},
 	{"id": "settings", "title": "SETTINGS", "desc": "UI scale, connected devices and input",
 		"icon": "settings", "accent": ThemeFactory.TEXT_DIM},
@@ -48,14 +48,14 @@ const HERO_FEATURES: Array[Dictionary] = [
 		"body": "Host a LAN lobby from this console or join a friend by IP. Roster, ready flags and player colours stay in sync.",
 		"chips": ["LAN", "UDP 25777"],
 		"note": "Local network only - no internet matchmaking yet."},
-	{"id": "coop", "title": "ONLINE CO-OP", "accent": ThemeFactory.VIOLET,
-		"body": "The same LAN lobby, labelled for co-op sessions. Bring a friend and build together on the couch network.",
-		"chips": ["LAN", "CO-OP"],
-		"note": "Game-state sync is not implemented - previews run locally."},
+	{"id": "coop", "title": "LOCAL CO-OP", "accent": ThemeFactory.VIOLET,
+		"body": "One system, up to four controllers. Open a game and play together on the same screen or in splitscreen.",
+		"chips": ["LOCAL", "1-4 PADS"],
+		"note": "No network needed: connect controllers, then open Preview > Samples."},
 	{"id": "levels", "title": "ONLINE LEVELS", "accent": ThemeFactory.AMBER,
 		"body": "Browse shared levels from the community. Until the online service is live, the catalog stays offline.",
-		"chips": ["OFFLINE CATALOG"],
-		"note": "Online service not live - offline catalog only."},
+		"chips": ["SELF-HOSTED"],
+		"note": "No central server - self-hosted servers over the network."},
 ]
 
 var settings
@@ -331,7 +331,7 @@ func _build_left_column() -> Control:
 	left.add_child(tail)
 	tail.add_child(UIKit.accent_dot(ThemeFactory.AMBER, 6))
 	var tail_label := Label.new()
-	tail_label.text = "Online services are offline in this build - LAN and the local catalog work."
+	tail_label.text = "LAN play, local co-op and self-hosted level servers are supported."
 	tail_label.theme_type_variation = "Faint"
 	tail.add_child(tail_label)
 
@@ -917,7 +917,7 @@ func _activate(id: String) -> void:
 		"play":
 			_open_lobby(false)
 		"coop":
-			_open_lobby(true)
+			_open_local_coop()
 		"levels":
 			_open_levels()
 		"settings":
@@ -931,6 +931,11 @@ func _open_editor() -> void:
 		_toast("Editor scene unavailable")
 		return
 	_go_to(EDITOR_SCENE)
+
+
+func _open_local_coop() -> void:
+	# Local co-op runs in the editor preview - no lobby or network involved.
+	_open_editor()
 
 
 func _open_lobby(coop: bool) -> void:

@@ -113,8 +113,7 @@ func test_menu_online_entries_hand_off_mode() -> void:
 	menu._activate("play")
 	assert_false(LobbyScript.coop_requested)
 	menu._activate("coop")
-	assert_true(LobbyScript.coop_requested, "co-op entry flags the lobby")
-	LobbyScript.coop_requested = false
+	assert_false(LobbyScript.coop_requested, "local co-op no longer uses the LAN lobby")
 	menu.free()
 
 
@@ -152,7 +151,7 @@ func test_menu_capture_hook_opens_settings() -> void:
 	menu._build()
 	menu._set_hero_by_id("coop")
 	assert_eq(String(menu.HERO_FEATURES[menu._hero_index]["id"]), "coop")
-	assert_true(menu._hero_title.text == "ONLINE CO-OP")
+	assert_true(menu._hero_title.text == "LOCAL CO-OP")
 	menu.free()
 
 
@@ -280,13 +279,13 @@ func test_roster_apply_rejects_garbage() -> void:
 
 func test_lobby_mode_labels() -> void:
 	assert_eq(LobbyScript.mode_title_for(false), "ONLINE PLAY")
-	assert_eq(LobbyScript.mode_title_for(true), "ONLINE CO-OP")
+	assert_eq(LobbyScript.mode_title_for(true), "LOCAL CO-OP")
 	assert_eq(LobbyScript.mode_subtitle_for(false), "LAN LOBBY")
-	assert_eq(LobbyScript.mode_subtitle_for(true), "CO-OP LOBBY")
+	assert_eq(LobbyScript.mode_subtitle_for(true), "ONE SYSTEM · MULTIPLE CONTROLLERS")
 	var lobby = LobbyScript.new()
 	lobby.coop = true
-	assert_eq(lobby.mode_title(), "ONLINE CO-OP")
-	assert_eq(lobby.mode_subtitle(), "CO-OP LOBBY")
+	assert_eq(lobby.mode_title(), "LOCAL CO-OP")
+	assert_eq(lobby.mode_subtitle(), "ONE SYSTEM · MULTIPLE CONTROLLERS")
 	lobby.free()
 
 
