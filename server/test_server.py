@@ -24,8 +24,6 @@ class ServerTest(unittest.TestCase):
         cfg = Config()
         cfg.host = "127.0.0.1"
         cfg.port = 0
-        cfg.api_key = "secret-key"
-        cfg.allow_anonymous = False
         cfg.data_dir = Path(cls.tmp.name)
         cfg.max_level_mb = 1
         cfg.max_levels = 10
@@ -69,8 +67,7 @@ class ServerTest(unittest.TestCase):
         }
 
     def publish(self, level_id="test_level"):
-        return self.call("POST", "/api/levels", self.publish_body(level_id),
-                         {"X-API-Key": "secret-key"})
+        return self.call("POST", "/api/levels", self.publish_body(level_id))
 
     # -- tests -------------------------------------------------------------
     def test_01_info(self):
@@ -80,12 +77,12 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(info["catalog"], "/catalog.json")
         self.assertTrue(info["publish"])
 
-    def test_02_publish_requires_key(self):
-        body = self.publish_body("needs_key")
-        status, _ = self.call("POST", "/api/levels", body)
-        self.assertEqual(status, 401)
-        status, _ = self.call("POST", "/api/levels", body, {"X-API-Key": "wrong"})
-        self.assertEqual(status, 401)
+    def test_02_publish_is_open(self):
+        # No API key exists: publishing is open (rate limited by the server).
+        status, body = self.call("POST", "/api/levels", self.publish_body("open_level"))
+        self.assertEqual(status, 201, body)
+        status, _ = self.call("GET", "/api/levels/open_level")
+        self.assertEqual(status, 200)
 
     def test_03_publish_and_catalog(self):
         status, body = self.publish("test_level")
@@ -114,21 +111,21 @@ class ServerTest(unittest.TestCase):
 
     def test_05_validation(self):
         bad = self.publish_body("Bad ID")
-        status, _ = self.call("POST", "/api/levels", bad, {"X-API-Key": "secret-key"})
+        status, _ = self.call("POST", "/api/levels", bad)
         self.assertEqual(status, 400)
         missing = self.publish_body("no_title")
         missing["title"] = ""
-        status, _ = self.call("POST", "/api/levels", missing, {"X-API-Key": "secret-key"})
+        status, _ = self.call("POST", "/api/levels", missing)
         self.assertEqual(status, 400)
         broken = self.publish_body("bad_b64")
         broken["payload_base64"] = "!!!not-base64!!!"
-        status, _ = self.call("POST", "/api/levels", broken, {"X-API-Key": "secret-key"})
+        status, _ = self.call("POST", "/api/levels", broken)
         self.assertEqual(status, 400)
 
     def test_06_oversized_payload(self):
         big = self.publish_body("too_big")
         big["payload_base64"] = base64.b64encode(b"x" * (2 * 1024 * 1024)).decode()
-        status, _ = self.call("POST", "/api/levels", big, {"X-API-Key": "secret-key"})
+        status, _ = self.call("POST", "/api/levels", big)
         self.assertEqual(status, 413)
 
     def test_07_traversal_blocked(self):
@@ -137,14 +134,16 @@ class ServerTest(unittest.TestCase):
             status, _ = self.call("GET", path)
             self.assertIn(status, (400, 404), path)
 
-    def test_08_delete(self):
+    def test_08_admin_delete_by_store(self):
+        # There is no public delete route; operators remove levels from the
+        # data directory (or via LevelStore).
         self.publish("to_delete")
-        status, _ = self.call("DELETE", "/api/levels/to_delete")
-        self.assertEqual(status, 401)
-        status, _ = self.call("DELETE", "/api/levels/to_delete", headers={"X-API-Key": "secret-key"})
-        self.assertEqual(status, 200)
+        store = self.httpd.RequestHandlerClass.store
+        self.assertTrue(store.delete("to_delete"))
         status, _ = self.call("GET", "/api/levels/to_delete")
         self.assertEqual(status, 404)
+        status, _ = self.call("DELETE", "/api/levels/test_level")
+        self.assertEqual(status, 405)
 
 
 if __name__ == "__main__":

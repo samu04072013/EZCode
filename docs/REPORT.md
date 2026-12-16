@@ -91,7 +91,7 @@ answer key (`docs/JUDGING.md`). Keys live in `.judge_keys/`.
 - **Online Levels** (`src/online/`) browses a bundled catalog and an optional
   HTTP source (`EZCODE_LEVELS_URL` or `[online] catalog_url` in
   `user://online_levels.cfg`), installs levels through the project store,
-  and can publish the current project to a server with an API key.
+  and can publish the current project to a server configured from the UI.
 - **Level server** (`server/`): a dependency-free Python API for
   self-hosters - catalog, payload download, publish, likes, delete - with
   file storage, Docker, tests and a GitHub Action. Self-hosting is intended,

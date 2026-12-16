@@ -11,9 +11,8 @@ GET    /                          info + capabilities
 GET    /catalog.json              catalog consumed by EZCode's Online Levels browser
 GET    /levels/<id>.ezp           payload download
 GET    /api/levels/<id>           one level's metadata
-POST   /api/levels                publish a level (JSON, API key required)
-POST   /api/levels/<id>/like      increment likes (no key)
-DELETE /api/levels/<id>           remove a level (API key required)
+POST   /api/levels                publish a level (JSON)
+POST   /api/levels/<id>/like      increment likes
 
 Publish body (application/json):
   {
@@ -27,8 +26,6 @@ Configuration (environment)
 --------------------------
   EZCODE_SERVER_HOST       bind address (default 0.0.0.0)
   EZCODE_SERVER_PORT       port (default 8080)
-  EZCODE_API_KEY           required to publish/delete; unset disables publishing
-  EZCODE_ALLOW_ANONYMOUS   "1" also allows publishing without a key
   EZCODE_DATA_DIR          storage directory (default ./data)
   EZCODE_MAX_LEVEL_MB      max payload size (default 8)
   EZCODE_MAX_LEVELS        max stored levels (default 500)
@@ -41,7 +38,6 @@ Storage is plain files - no database:
 from __future__ import annotations
 
 import base64
-import hmac
 import json
 import os
 import re
@@ -68,8 +64,6 @@ class Config:
     def __init__(self) -> None:
         self.host = os.environ.get("EZCODE_SERVER_HOST", "0.0.0.0")
         self.port = env_int("EZCODE_SERVER_PORT", 8080)
-        self.api_key = os.environ.get("EZCODE_API_KEY", "")
-        self.allow_anonymous = os.environ.get("EZCODE_ALLOW_ANONYMOUS", "") == "1"
         self.data_dir = Path(os.environ.get("EZCODE_DATA_DIR", "data"))
         self.max_level_mb = env_int("EZCODE_MAX_LEVEL_MB", 8)
         self.max_levels = env_int("EZCODE_MAX_LEVELS", 500)
@@ -79,12 +73,6 @@ class Config:
     def max_body(self) -> int:
         # base64 overhead + room for metadata
         return int(self.max_level_mb * 1024 * 1024 * 1.5) + 64 * 1024
-
-    def can_publish(self) -> bool:
-        return bool(self.api_key) or self.allow_anonymous
-
-    def wants_key(self) -> bool:
-        return bool(self.api_key)
 
 
 class LevelStore:
@@ -223,15 +211,6 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _authorized(self) -> bool:
-        if not self.config.wants_key():
-            return True
-        supplied = self.headers.get("X-API-Key", "")
-        auth = self.headers.get("Authorization", "")
-        if auth.startswith("Bearer "):
-            supplied = auth[7:]
-        return bool(supplied) and hmac.compare_digest(supplied, self.config.api_key)
-
     def _read_json(self) -> dict | None:
         ctype = self.headers.get("Content-Type", "")
         if "application/json" not in ctype:
@@ -241,8 +220,19 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        if length <= 0 or length > self.config.max_body:
+        if length <= 0:
             self._json(413, {"error": "body too large or empty"})
+            return None
+        if length > self.config.max_body:
+            # Drain a bounded amount so the client can read our 413 instead
+            # of getting a connection reset mid-upload.
+            remaining = min(length, 64 * 1024 * 1024)
+            while remaining > 0:
+                chunk = self.rfile.read(min(remaining, 65536))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+            self._json(413, {"error": "body too large"})
             return None
         raw = self.rfile.read(length)
         try:
@@ -268,7 +258,7 @@ class Handler(BaseHTTPRequestHandler):
                 "name": "EZCode level server",
                 "version": 1,
                 "catalog": "/catalog.json",
-                "publish": self.config.can_publish(),
+                "publish": True,
                 "levels": len(self.store.list_levels()),
             })
             return
@@ -309,12 +299,6 @@ class Handler(BaseHTTPRequestHandler):
             self._json(429, {"error": "too many requests"})
             return
         if path == "/api/levels":
-            if not self.config.can_publish():
-                self._json(403, {"error": "publishing is disabled on this server"})
-                return
-            if not self._authorized():
-                self._json(401, {"error": "invalid or missing API key"})
-                return
             data = self._read_json()
             if data is None:
                 return
@@ -339,21 +323,9 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"error": "not found"})
 
     def do_DELETE(self) -> None:
-        path = unquote(urlparse(self.path).path)
-        if not self.limiter.allow(self._client_ip()):
-            self._json(429, {"error": "too many requests"})
-            return
-        m = re.match(r"^/api/levels/([^/]+)$", path)
-        if not m:
-            self._json(404, {"error": "not found"})
-            return
-        if not self._authorized():
-            self._json(401, {"error": "invalid or missing API key"})
-            return
-        if self.store.delete(m.group(1)):
-            self._json(200, {"deleted": m.group(1)})
-        else:
-            self._json(404, {"error": "level not found"})
+        # Admin deletion is done on the data directory; keep the API read-only
+        # for levels it did not create.
+        self._json(405, {"error": "deleting levels over the API is disabled"})
 
     def _validate_publish(self, data: dict) -> tuple[dict, bytes, str]:
         level_id = str(data.get("id", "")).strip()
@@ -401,7 +373,7 @@ def main() -> None:
     httpd = make_server(config)
     print(f"EZCode level server on http://{config.host}:{httpd.server_port}")
     print(f"  data: {config.data_dir.resolve()}")
-    print(f"  publishing: {'enabled' if config.can_publish() else 'disabled (set EZCODE_API_KEY)'}")
+    print("  publishing: open (rate limited)")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
