@@ -115,16 +115,25 @@ var _publish_category: LineEdit
 var _publish_tags: LineEdit
 var _publish_version: LineEdit
 var _publish_url: LineEdit
-var _publish_key: LineEdit
 var _publish_status: Label
 var _publish_btn: Button
 var _publish_cancel: Button
 var _publish_play: Button
-var _publish_syncing_id := false
 var _publish_id_edited := false
+var _publish_syncing_id := false
 var _publish_busy := false
 var _published_id := ""
 var _publish_open_btn: Button
+
+# Server URL modal -----------------------------------------------------------
+var _server_btn: Button
+var _server_modal: Control
+var _server_url: LineEdit
+var _server_status: Label
+var _server_test_btn: Button
+var _server_save_btn: Button
+var _server_cancel_btn: Button
+var _server_test_seq := 0
 
 
 func _ready() -> void:
@@ -138,7 +147,7 @@ func _ready() -> void:
 	_remote_base = SourceScript.configured_url(_state.path)
 	_source = SourceScript.new(_remote_base, _make_http_fetcher())
 	_source.payload_fetcher = _make_http_payload_fetcher()
-	_publisher = PublisherScript.new(_remote_base, "", _make_http_uploader())
+	_publisher = PublisherScript.new(_remote_base, _make_http_uploader())
 	_build()
 	_refresh_categories()
 	_refresh_list()
@@ -179,6 +188,7 @@ func _build() -> void:
 	root.add_child(_build_footer())
 	_build_modal()
 	_build_publish_modal()
+	_build_server_modal()
 
 
 func _build_backdrop() -> Control:
@@ -223,6 +233,15 @@ func _build_header() -> Control:
 
 	row.add_child(_build_source_toggle())
 
+	_server_btn = Button.new()
+	_server_btn.name = "ServerButton"
+	_server_btn.theme_type_variation = "GhostButton"
+	_server_btn.custom_minimum_size = Vector2(180, 32)
+	_server_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_server_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_server_btn.pressed.connect(_open_server_modal)
+	row.add_child(_server_btn)
+
 	_publish_open_btn = Button.new()
 	_publish_open_btn.name = "PublishButton"
 	_publish_open_btn.text = "PUBLISH"
@@ -252,8 +271,8 @@ func _build_header() -> Control:
 	return row
 
 
-## LOCAL / ONLINE source switch. ONLINE stays disabled until a source URL is
-## configured (EZCODE_LEVELS_URL or catalog_url in online_levels.cfg).
+## LOCAL / ONLINE source switch. ONLINE stays disabled until a server URL is
+## saved from the SERVER editor.
 func _build_source_toggle() -> Control:
 	var caption := _label("SOURCE", "SectionLabel", 10)
 	caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1102,7 +1121,7 @@ func _request_source(mode: String) -> void:
 		if _remote_loading:
 			return
 		if _remote_base == "":
-			_notify("Set EZCODE_LEVELS_URL or catalog_url in online_levels.cfg to go online.")
+			_notify("Set the server URL with EDIT SERVER to go online.")
 			_set_source_mode("local")
 			return
 		_start_online_fetch()
@@ -1157,6 +1176,7 @@ func _apply_online_catalog(levels: Array, base: String, label := "ONLINE") -> vo
 	_source_status.tooltip_text = _remote_base
 	_offline_chip_label.text = "ONLINE"
 	_offline_chip_label.add_theme_color_override("font_color", ThemeFactory.MINT)
+	_refresh_server_chip()
 	_refresh_categories()
 	_refresh_list()
 	_notify("%s catalog: %d levels" % [label, _remote_catalog.size()])
@@ -1192,7 +1212,7 @@ func _update_source_ui() -> void:
 	if online != null:
 		online.disabled = _remote_base == ""
 		online.tooltip_text = ("Fetch the catalog from %s" % _remote_base) if _remote_base != "" \
-			else "Set EZCODE_LEVELS_URL or catalog_url in online_levels.cfg"
+			else "Set the server URL with EDIT SERVER first"
 	var local: Button = _source_buttons.get("local")
 	if local != null:
 		local.tooltip_text = "Use the bundled offline catalog"
@@ -1201,6 +1221,7 @@ func _update_source_ui() -> void:
 	_offline_chip_label.text = "OFFLINE"
 	_offline_chip_label.add_theme_color_override("font_color", ThemeFactory.AMBER)
 	_offline_chip.tooltip_text = "Connection status: the bundled LOCAL catalog is active."
+	_refresh_server_chip()
 
 
 func _is_remote_level(level: Dictionary) -> bool:
@@ -1314,7 +1335,7 @@ func _make_http_uploader() -> Callable:
 	return Callable(self, "_http_post_level")
 
 
-## POSTs the publish request as JSON with the X-API-Key header.
+## POSTs the publish request as JSON.
 func _http_post_level(request: Dictionary, done: Callable) -> void:
 	var http := HTTPRequest.new()
 	http.timeout = 30.0
@@ -1596,14 +1617,6 @@ func _build_publish_modal() -> void:
 	_publish_url = _form_field(col, "SERVER URL", "https://levels.example.dev")
 	_publish_url.text_changed.connect(func(_text: String) -> void: _update_publish_hint())
 
-	var key_box := VBoxContainer.new()
-	key_box.add_theme_constant_override("separation", 2)
-	col.add_child(key_box)
-	key_box.add_child(_label("API KEY", "SectionLabel"))
-	_publish_key = _line_edit("stored in user://online_levels.cfg")
-	_publish_key.secret = true
-	key_box.add_child(_publish_key)
-
 	_publish_status = _label("", "Dim", 12)
 	_publish_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_publish_status)
@@ -1673,7 +1686,6 @@ func _open_publish() -> void:
 	_publish_tags.text = ""
 	_publish_version.text = "1.0"
 	_publish_url.text = _remote_base if _remote_base != "" else str(cfg["catalog_url"])
-	_publish_key.text = str(cfg["api_key"])
 	_publish_status.text = ""
 	_publish_status.remove_theme_color_override("font_color")
 	_publish_play.visible = false
@@ -1711,7 +1723,7 @@ func _update_publish_hint() -> void:
 		return
 	var url := _publish_url.text.strip_edges() if _publish_url != null else ""
 	if url == "":
-		_publish_hint.text = "No server configured yet. Enter the Server URL below (or set EZCODE_LEVELS_URL / catalog_url in user://online_levels.cfg). LOCAL browsing keeps working."
+		_publish_hint.text = "No server set yet. Enter the Server URL below, or use EDIT SERVER in the header. LOCAL browsing keeps working."
 	else:
 		_publish_hint.text = "Publishing “%s” to %s · the project is packaged as a .ezp and uploaded as JSON." % [
 			App.project.project_name, _host_of(url)]
@@ -1723,19 +1735,14 @@ func _publish_submit() -> void:
 	if App.project == null:
 		_set_publish_status("No project is open.", "error")
 		return
-	var url := _publish_url.text.strip_edges().trim_suffix("/")
+	var url := SourceScript.normalize_base(_publish_url.text)
 	if url == "":
-		_set_publish_status("No server URL yet - enter one below or set EZCODE_LEVELS_URL.", "error")
+		_set_publish_status("No server URL yet - enter one below or use EDIT SERVER.", "error")
 		_publish_url.grab_focus()
 		return
 	if not SourceScript.is_valid_base(url):
-		_set_publish_status("Server URL must start with https:// (or http://).", "error")
+		_set_publish_status("Server URL must be http(s):// or a local path.", "error")
 		_publish_url.grab_focus()
-		return
-	var key := _publish_key.text.strip_edges()
-	if key == "":
-		_set_publish_status("Add your API key to publish.", "error")
-		_publish_key.grab_focus()
 		return
 	var id := PublisherScript.slugify(_publish_id.text)
 	_publish_syncing_id = true
@@ -1744,7 +1751,7 @@ func _publish_submit() -> void:
 	var author := _publish_author.text.strip_edges()
 
 	var cfg_err := PublisherScript.save_config(_state.path, {
-		"catalog_url": url, "api_key": key, "author": author,
+		"catalog_url": url, "author": author,
 	})
 	if cfg_err != OK:
 		_set_publish_status("Could not save the server settings (%s)." % error_string(cfg_err), "error")
@@ -1752,6 +1759,7 @@ func _publish_submit() -> void:
 	_remote_base = url
 	_source.base_url = url
 	_update_source_ui()
+	_refresh_server_chip()
 
 	_publish_busy = true
 	_publish_btn.disabled = true
@@ -1772,11 +1780,9 @@ func _publish_submit() -> void:
 		"tags": _publish_tags.text,
 		"version": _publish_version.text,
 		"base_url": url,
-		"api_key": key,
 	}
 	_set_publish_status("Sending to %s …" % _host_of(url), "amber")
 	_publisher.base_url = url
-	_publisher.api_key = key
 	var bytes: PackedByteArray = packaged["bytes"]
 	_publisher.publish(meta, bytes, func(result: Dictionary) -> void:
 		_on_publish_done(result, meta, bytes))
@@ -1871,7 +1877,7 @@ func _wire_publish_focus() -> void:
 	var ring: Array[Control] = [
 		_publish_title, _publish_id, _publish_author, _publish_version,
 		_publish_category, _publish_tags, _publish_desc, _publish_url,
-		_publish_key, _publish_cancel, _publish_btn,
+		_publish_cancel, _publish_btn,
 	]
 	if _publish_play.visible:
 		ring.insert(ring.size() - 2, _publish_play)
@@ -1989,6 +1995,12 @@ func _focus_list_first() -> void:
 # --------------------------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _server_modal != null and _server_modal.visible:
+		if event.is_action_pressed(&"ui_cancel") or event.is_action_pressed(&"btn_cancel"):
+			_close_server_modal()
+			get_viewport().set_input_as_handled()
+		return
+
 	if _publish_modal != null and _publish_modal.visible:
 		if event.is_action_pressed(&"ui_cancel") or event.is_action_pressed(&"btn_cancel"):
 			_close_publish()
@@ -2066,6 +2078,9 @@ func _apply_debug_extra() -> void:
 			_fallback_to_local("Cannot resolve host (levels.example.dev).")
 		"publish":
 			_apply_publish_capture()
+		"server_url":
+			_open_server_modal()
+			_server_url.text = "https://levels.example.dev"
 		"empty":
 			if _search != null:
 				_search.text = "zzzz"
@@ -2101,8 +2116,6 @@ func _apply_publish_capture() -> void:
 	_publish_tags.text = "Arcade, Pong, Two-player"
 	_publish_version.text = "1.0"
 	_publish_url.text = "https://levels.example.dev"
-	_publish_key.text = "ezcode_demo_key"
-	_publish_key.secret = true
 	_update_publish_hint()
 
 
@@ -2171,3 +2184,169 @@ func _ignore_mouse_children(node: Node) -> void:
 		if child is Control:
 			(child as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_ignore_mouse_children(child)
+
+
+# --------------------------------------------------------------------------
+# Server URL editor
+# --------------------------------------------------------------------------
+
+func _build_server_modal() -> void:
+	_server_modal = Control.new()
+	_server_modal.name = "ServerModal"
+	_server_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_server_modal.visible = false
+	_server_modal.mouse_filter = Control.MOUSE_FILTER_STOP
+	_server_modal.z_index = 130
+	add_child(_server_modal)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.02, 0.03, 0.05, 0.82)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_server_modal.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_server_modal.add_child(center)
+
+	var card := PanelContainer.new()
+	card.theme_type_variation = "Card"
+	card.custom_minimum_size = Vector2(560, 0)
+	center.add_child(card)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	card.add_child(col)
+
+	col.add_child(UiKit.section_header("Server", ThemeFactory.CYAN))
+
+	var hint := _label("The catalog is fetched from <url>/catalog.json. Use an http(s) URL or a local path (res://, user:// or /path).", "Faint", 12)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(hint)
+
+	_server_url = _form_field(col, "SERVER URL", "https://levels.example.dev  ·  /path/to/catalog")
+
+	_server_status = _label("", "Dim", 12)
+	_server_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_server_status)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.alignment = BoxContainer.ALIGNMENT_END
+	col.add_child(row)
+
+	_server_test_btn = Button.new()
+	_server_test_btn.text = "TEST CONNECTION"
+	_server_test_btn.theme_type_variation = "GhostButton"
+	_server_test_btn.pressed.connect(_test_server_connection)
+	row.add_child(_server_test_btn)
+
+	_server_cancel_btn = Button.new()
+	_server_cancel_btn.text = "CANCEL"
+	_server_cancel_btn.theme_type_variation = "GhostButton"
+	_server_cancel_btn.pressed.connect(_close_server_modal)
+	row.add_child(_server_cancel_btn)
+
+	_server_save_btn = Button.new()
+	_server_save_btn.text = "SAVE"
+	_server_save_btn.theme_type_variation = "PrimaryButton"
+	_server_save_btn.custom_minimum_size = Vector2(100, 34)
+	_server_save_btn.pressed.connect(_save_server_url)
+	row.add_child(_server_save_btn)
+
+
+func _open_server_modal() -> void:
+	if _server_modal == null:
+		return
+	_server_url.text = _remote_base
+	_server_status.text = ""
+	_server_status.remove_theme_color_override("font_color")
+	_server_modal.visible = true
+	_wire_server_focus()
+	_server_url.grab_focus()
+	_server_url.select_all()
+
+
+func _close_server_modal() -> void:
+	if _server_modal != null:
+		_server_modal.visible = false
+	if _server_btn != null:
+		_server_btn.grab_focus()
+
+
+## Persists the URL (the same [online] catalog_url the source reads) and
+## refreshes the source immediately.
+func _save_server_url() -> void:
+	var url := SourceScript.normalize_base(_server_url.text)
+	if url != "" and not SourceScript.is_valid_base(url):
+		_set_server_status("Must be http(s):// with a host, or a local path (res://, user://, /path).", "error")
+		return
+	var err := PublisherScript.save_config(_state.path, {"catalog_url": url})
+	if err != OK:
+		_set_server_status("Could not save the URL (%s)." % error_string(err), "error")
+		return
+	_remote_base = url
+	_source.base_url = url
+	_refresh_server_chip()
+	_close_server_modal()
+	_notify("Server %s" % ("cleared." if url == "" else "set to " + url))
+	if url == "":
+		_request_source("local")
+	else:
+		_start_online_fetch()
+
+
+func _test_server_connection() -> void:
+	var url := SourceScript.normalize_base(_server_url.text)
+	if url == "" or not SourceScript.is_valid_base(url):
+		_set_server_status("Enter a valid http(s) URL or local path first.", "error")
+		return
+	_server_test_seq += 1
+	var seq := _server_test_seq
+	_set_server_status("Testing %s …" % url, "amber")
+	var probe := SourceScript.new(url, _make_http_fetcher())
+	probe.fetch(func(result: Dictionary) -> void:
+		if seq != _server_test_seq:
+			return
+		if bool(result.get("ok", false)):
+			_set_server_status("ONLINE · %d levels" % (result["levels"] as Array).size(), "ok")
+		else:
+			_set_server_status(str(result.get("error", "Connection failed.")), "error")
+	)
+
+
+func _set_server_status(text: String, tone := "dim") -> void:
+	if _server_status == null:
+		return
+	_server_status.text = text
+	var color := ThemeFactory.TEXT_DIM
+	match tone:
+		"ok":
+			color = ThemeFactory.MINT
+		"error":
+			color = ThemeFactory.RED
+		"amber":
+			color = ThemeFactory.AMBER
+	_server_status.add_theme_color_override("font_color", color)
+
+
+func _wire_server_focus() -> void:
+	var ring: Array[Control] = [_server_url, _server_test_btn, _server_cancel_btn, _server_save_btn]
+	for i in ring.size():
+		ring[i].focus_next = ring[i].get_path_to(ring[(i + 1) % ring.size()])
+		ring[i].focus_previous = ring[i].get_path_to(ring[(i - 1 + ring.size()) % ring.size()])
+
+
+func _refresh_server_chip() -> void:
+	if _server_btn == null:
+		return
+	if _remote_base == "":
+		_server_btn.text = "SERVER · not set"
+		_server_btn.tooltip_text = "No server URL - click to add one"
+	elif SourceScript.is_local_base(_remote_base):
+		_server_btn.text = "SERVER · %s" % _remote_base
+		_server_btn.tooltip_text = "Local catalog path: %s (click to edit)" % _remote_base
+	else:
+		_server_btn.text = "SERVER · %s" % _host_of(_remote_base)
+		_server_btn.tooltip_text = "%s (click to edit)" % _remote_base

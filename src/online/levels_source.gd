@@ -1,11 +1,12 @@
 extends RefCounted
 ## Remote catalog source for the Online Levels browser.
 ##
-## Resolves where the online catalog lives (env var -> user cfg -> none),
-## fetches `<base>/catalog.json`, normalizes it with the same schema as the
-## bundled catalog and merges it over the LOCAL catalog. Networking stays
-## injectable so tests and captures never touch the network: the view passes
-## HTTPRequest-backed Callables, tests pass fakes.
+## Reads the server URL persisted in user://online_levels.cfg, fetches
+## `<base>/catalog.json`, normalizes it with the same schema as the bundled
+## catalog and merges it over the LOCAL catalog. The base may be an http(s)
+## URL or a local path (res://, user:// or an absolute directory). Networking
+## stays injectable so tests and captures never touch the network: the view
+## passes HTTPRequest-backed Callables, tests pass fakes.
 ##
 ## fetcher: Callable(url: String, done: Callable) -> void
 ##   done receives { ok: bool, status: int, body: String, error: String }
@@ -16,7 +17,6 @@ extends RefCounted
 
 const Model := preload("res://src/online/levels_model.gd")
 
-const ENV_KEY := "EZCODE_LEVELS_URL"
 const CFG_PATH := "user://online_levels.cfg"
 const CFG_SECTION := "online"
 const CFG_KEY := "catalog_url"
@@ -29,7 +29,7 @@ var payload_fetcher := Callable()
 
 
 func _init(base := "", fetch := Callable()) -> void:
-	base_url = base.strip_edges().trim_suffix("/")
+	base_url = normalize_base(base)
 	fetcher = fetch
 
 
@@ -37,12 +37,10 @@ func _init(base := "", fetch := Callable()) -> void:
 # URL resolution
 # --------------------------------------------------------------------------
 
-## Priority: EZCODE_LEVELS_URL, then the catalog_url key, then nothing.
-static func resolve_source_url(env_url: String, cfg_url: String) -> String:
-	var chosen := env_url.strip_edges()
-	if chosen == "":
-		chosen = cfg_url.strip_edges()
-	return chosen.trim_suffix("/")
+## The server URL is configured in the UI and persisted in the cfg file -
+## there is deliberately no environment-variable override.
+static func resolve_source_url(cfg_url: String) -> String:
+	return normalize_base(cfg_url)
 
 
 static func read_cfg_url(cfg_path := CFG_PATH) -> String:
@@ -53,13 +51,36 @@ static func read_cfg_url(cfg_path := CFG_PATH) -> String:
 
 
 static func configured_url(cfg_path := CFG_PATH) -> String:
-	return resolve_source_url(OS.get_environment(ENV_KEY), read_cfg_url(cfg_path))
+	return resolve_source_url(read_cfg_url(cfg_path))
 
 
-## A base URL we are willing to send requests to: http(s) with a host.
-static func is_valid_base(url: String) -> bool:
+## Trims whitespace and a trailing slash; file:// paths become plain paths.
+static func normalize_base(url: String) -> String:
 	var u := url.strip_edges()
-	if not (u.begins_with("https://") or u.begins_with("http://")):
+	if u.begins_with("file://"):
+		u = u.trim_prefix("file://")
+	return u.trim_suffix("/")
+
+
+static func is_http_base(url: String) -> bool:
+	var u := normalize_base(url)
+	return u.begins_with("https://") or u.begins_with("http://")
+
+
+static func is_local_base(url: String) -> bool:
+	var u := normalize_base(url)
+	return u.begins_with("res://") or u.begins_with("user://") or u.begins_with("/")
+
+
+## A base we are willing to send requests to or read from: http(s) with a
+## host, or a local directory path.
+static func is_valid_base(url: String) -> bool:
+	var u := normalize_base(url)
+	if u == "":
+		return false
+	if is_local_base(u):
+		return true
+	if not is_http_base(u):
 		return false
 	var parts := u.split("://", true, 1)
 	if parts.size() < 2:
@@ -69,7 +90,7 @@ static func is_valid_base(url: String) -> bool:
 
 
 static func catalog_url(base: String) -> String:
-	return Model.join_url(base, CATALOG_FILE)
+	return Model.join_url(normalize_base(base), CATALOG_FILE)
 
 
 ## Relative payloads resolve against the catalog base; absolute URLs and
@@ -78,38 +99,54 @@ static func resolve_payload(base: String, payload: String) -> String:
 	var p := payload.strip_edges()
 	if p == "":
 		return ""
-	if p.contains("://"):
+	if p.contains("://") and not p.begins_with("file://"):
 		return p
-	return Model.join_url(base, p)
+	if p.begins_with("file://"):
+		p = p.trim_prefix("file://")
+	var b := normalize_base(base)
+	if b == "":
+		return p
+	return Model.join_url(b, p)
 
 
 # --------------------------------------------------------------------------
 # Catalog fetching
 # --------------------------------------------------------------------------
 
-## Fetches and parses the remote catalog. [param done] always fires once with
-## { ok, status, levels, error, url } - synchronously for fake fetchers, later
-## for HTTPRequest.
+## Fetches and parses the catalog. [param done] always fires once with
+## { ok, status, levels, error, url } - synchronously for fake fetchers or
+## local paths, later for HTTPRequest.
 func fetch(done: Callable) -> void:
 	var result := {"ok": false, "status": 0, "levels": [], "error": "", "url": ""}
 	if base_url == "":
-		result["error"] = "No remote source configured."
+		result["error"] = "No server URL configured."
 		done.call(result)
 		return
 	if not is_valid_base(base_url):
-		result["error"] = "Bad source URL: %s" % base_url
+		result["error"] = "Bad server URL: %s" % base_url
 		done.call(result)
+		return
+	var url := catalog_url(base_url)
+	result["url"] = url
+	# A local path is read straight from disk - no network involved.
+	if is_local_base(base_url):
+		done.call(_read_local_catalog(url))
 		return
 	if not fetcher.is_valid():
 		result["error"] = "No network fetcher available."
 		done.call(result)
 		return
-	var url := catalog_url(base_url)
-	result["url"] = url
 	fetcher.call(url, func(raw: Dictionary) -> void:
 		var parsed := parse_response(raw, base_url)
 		parsed["url"] = url
 		done.call(parsed))
+
+
+func _read_local_catalog(url: String) -> Dictionary:
+	if not FileAccess.file_exists(url):
+		return parse_response({"ok": false, "status": 404}, base_url)
+	var body := FileAccess.get_file_as_string(url)
+	return parse_response({"ok": true, "status": 200, "body": body}, base_url)
 
 
 ## Turns a transport response into either a normalized catalog or a clear

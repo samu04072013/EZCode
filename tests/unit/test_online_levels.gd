@@ -298,13 +298,17 @@ func test_formatting_and_download_readout() -> void:
 # Remote source (injectable fetchers - no network in tests)
 # --------------------------------------------------------------------------
 
-func test_source_url_resolution_priority() -> void:
-	assert_eq(SourceScript.resolve_source_url("https://env.example", "https://cfg.example"),
-		"https://env.example", "env wins")
-	assert_eq(SourceScript.resolve_source_url("  ", " https://cfg.example/ "),
-		"https://cfg.example", "cfg used when env is blank, trailing slash trimmed")
-	assert_eq(SourceScript.resolve_source_url("", ""), "")
-	assert_eq(SourceScript.resolve_source_url("", "  "), "")
+func test_source_url_ignores_env_var() -> void:
+	var prev := OS.get_environment("EZCODE_LEVELS_URL")
+	OS.set_environment("EZCODE_LEVELS_URL", "https://env.example")
+	assert_eq(SourceScript.resolve_source_url(""), "", "the env var is not used")
+	var cfg_path := _root.path_join("source_only.cfg")
+	var cfg := ConfigFile.new()
+	cfg.set_value("online", "catalog_url", " https://cfg.example/ ")
+	assert_eq(cfg.save(cfg_path), OK)
+	assert_eq(SourceScript.configured_url(cfg_path), "https://cfg.example",
+		"only the persisted cfg URL is used, normalized")
+	OS.set_environment("EZCODE_LEVELS_URL", prev)
 
 
 func test_catalog_url_from_cfg_file() -> void:
@@ -315,20 +319,28 @@ func test_catalog_url_from_cfg_file() -> void:
 	cfg.set_value("online", "catalog_url", "https://levels.example.dev/")
 	assert_eq(cfg.save(cfg_path), OK)
 	assert_eq(SourceScript.read_cfg_url(cfg_path), "https://levels.example.dev/")
-	assert_eq(SourceScript.resolve_source_url("", SourceScript.read_cfg_url(cfg_path)),
+	assert_eq(SourceScript.resolve_source_url(SourceScript.read_cfg_url(cfg_path)),
 		"https://levels.example.dev")
 
 
 func test_base_url_validation_and_catalog_join() -> void:
 	assert_true(SourceScript.is_valid_base("https://levels.example.dev"))
 	assert_true(SourceScript.is_valid_base("http://127.0.0.1:8080"))
+	assert_true(SourceScript.is_valid_base("/tmp/levels"), "absolute local path")
+	assert_true(SourceScript.is_valid_base("res://src/online"), "res:// path")
+	assert_true(SourceScript.is_valid_base("user://levels"), "user:// path")
+	assert_true(SourceScript.is_valid_base("file:///tmp/levels"), "file:// path")
 	assert_false(SourceScript.is_valid_base(""))
 	assert_false(SourceScript.is_valid_base("levels.example.dev"))
 	assert_false(SourceScript.is_valid_base("ftp://levels.example.dev"))
 	assert_false(SourceScript.is_valid_base("https://"))
 	assert_false(SourceScript.is_valid_base("https:///path"))
+	assert_eq(SourceScript.normalize_base("  https://x.dev/  "), "https://x.dev")
+	assert_eq(SourceScript.normalize_base("/tmp/levels/"), "/tmp/levels")
+	assert_eq(SourceScript.normalize_base("file:///tmp/levels/"), "/tmp/levels")
 	assert_eq(SourceScript.catalog_url("https://x.dev/"), "https://x.dev/catalog.json")
 	assert_eq(SourceScript.catalog_url("https://x.dev/sub"), "https://x.dev/sub/catalog.json")
+	assert_eq(SourceScript.catalog_url("/tmp/levels/"), "/tmp/levels/catalog.json")
 
 
 func test_payload_url_resolution() -> void:
@@ -417,6 +429,40 @@ func test_catalog_merge_prefers_remote() -> void:
 	assert_eq(SourceScript.merge_catalogs(remote, []).size(), 2)
 
 
+func test_local_path_catalog_and_connection_check() -> void:
+	var dir := _root.path_join("local_catalog")
+	var payload_dir := dir.path_join("levels")
+	DirAccess.make_dir_recursive_absolute(payload_dir)
+	var payload := FileAccess.open(payload_dir.path_join("a.ezp"), FileAccess.WRITE)
+	assert_not_null(payload)
+	if payload != null:
+		payload.store_buffer("fake".to_utf8_buffer())
+		payload.close()
+	var catalog_file := FileAccess.open(dir.path_join("catalog.json"), FileAccess.WRITE)
+	assert_not_null(catalog_file)
+	if catalog_file != null:
+		catalog_file.store_string(JSON.stringify({"levels": [
+			{"id": "local_a", "title": "Local A", "payload": "levels/a.ezp"},
+		]}))
+		catalog_file.close()
+
+	# TEST CONNECTION for a local path: no fetcher, read straight from disk.
+	var source: Variant = SourceScript.new(dir)
+	var results: Array = []
+	source.fetch(func(r: Dictionary) -> void: results.append(r))
+	assert_eq(results.size(), 1)
+	assert_true(bool(results[0]["ok"]), "local catalog reads without a fetcher")
+	assert_eq(results[0]["levels"].size(), 1)
+	assert_eq(str(results[0]["levels"][0]["payload"]), dir.path_join("levels/a.ezp"))
+
+	# Missing catalog.json -> clear error.
+	var missing: Variant = SourceScript.new(_root.path_join("no_such_dir"))
+	var missing_result: Array = []
+	missing.fetch(func(r: Dictionary) -> void: missing_result.append(r))
+	assert_false(bool(missing_result[0]["ok"]))
+	assert_true(str(missing_result[0]["error"]).contains("404"))
+
+
 func test_injected_catalog_fetch() -> void:
 	var urls: Array = []
 	var source: Variant = SourceScript.new("https://levels.example.dev/",
@@ -438,7 +484,7 @@ func test_injected_catalog_fetch() -> void:
 	var none_result: Array = []
 	none.fetch(func(r: Dictionary) -> void: none_result.append(r))
 	assert_false(bool(none_result[0]["ok"]))
-	assert_true(str(none_result[0]["error"]).to_lower().contains("no remote"))
+	assert_true(str(none_result[0]["error"]).to_lower().contains("no server"))
 	assert_eq(urls.size(), 1, "fetcher not called without a source")
 
 	# Bad URL: rejected before any request.
@@ -447,7 +493,7 @@ func test_injected_catalog_fetch() -> void:
 	var bad_result: Array = []
 	bad.fetch(func(r: Dictionary) -> void: bad_result.append(r))
 	assert_false(bool(bad_result[0]["ok"]))
-	assert_true(str(bad_result[0]["error"]).to_lower().contains("bad source"))
+	assert_true(str(bad_result[0]["error"]).to_lower().contains("bad server"))
 	assert_eq(urls.size(), 1)
 
 	# Transport failure surfaces its reason.
@@ -555,13 +601,13 @@ func test_publish_request_shape() -> void:
 		"tags": "Fast, Fun, Fast", "version": "1.2",
 		"payload_base64": "QUJD",
 		"base_url": "https://levels.example.dev/",
-		"api_key": "secret123",
 	})
 	assert_eq(str(request["url"]), "https://levels.example.dev/api/levels")
 	assert_eq(str(request["id"]), "my-level")
 	var headers: PackedStringArray = request["headers"]
 	assert_true(headers.has("Content-Type: application/json"))
-	assert_true(headers.has("X-API-Key: secret123"))
+	for header in headers:
+		assert_false(str(header).begins_with("X-API-Key"), "no API key header is ever sent")
 
 	var body: Dictionary = JSON.parse_string(str(request["body"]))
 	for key in ["id", "title", "author", "description", "category", "tags", "version", "payload_base64"]:
@@ -571,11 +617,7 @@ func test_publish_request_shape() -> void:
 	assert_eq(str(body["payload_base64"]), "QUJD")
 	assert_eq(body["tags"], ["Fast", "Fun"], "tags are trimmed and deduped")
 	assert_eq(str(body["version"]), "1.2")
-
-	var no_key: Dictionary = PublisherScript.build_request(
-		{"id": "x", "title": "X", "payload_base64": ""}, "https://x.dev", "")
-	for header in no_key["headers"]:
-		assert_false(str(header).begins_with("X-API-Key"), "no key header without a key")
+	assert_false(body.has("api_key"))
 
 
 func test_package_project_base64_and_temp_cleanup() -> void:
@@ -626,27 +668,30 @@ func test_publish_config_persistence() -> void:
 	var seed_cfg := ConfigFile.new()
 	seed_cfg.set_value("likes", "neon_runner", true)
 	seed_cfg.set_value("installed", "neon_runner", "/tmp/x.ezp")
+	seed_cfg.set_value("online", "api_key", "legacy_key")
 	assert_eq(seed_cfg.save(cfg_path), OK)
 
 	var empty: Dictionary = PublisherScript.read_config(cfg_path)
 	assert_eq(str(empty["catalog_url"]), "")
-	assert_eq(str(empty["api_key"]), "")
+	assert_false(empty.has("api_key"), "legacy api_key is not read")
 
 	assert_eq(PublisherScript.save_config(cfg_path, {
 		"catalog_url": "https://levels.example.dev",
-		"api_key": "k123",
 		"author": "ann",
 	}), OK)
 	var read: Dictionary = PublisherScript.read_config(cfg_path)
 	assert_eq(str(read["catalog_url"]), "https://levels.example.dev")
-	assert_eq(str(read["api_key"]), "k123")
 	assert_eq(str(read["author"]), "ann")
+	assert_false(read.has("api_key"))
 
-	# Browser state and the ONLINE source share the same file.
+	# Browser state and the ONLINE source share the same file; the legacy key
+	# is left untouched but unused.
 	var check := ConfigFile.new()
 	assert_eq(check.load(cfg_path), OK)
 	assert_true(bool(check.get_value("likes", "neon_runner", false)))
 	assert_eq(str(check.get_value("installed", "neon_runner", "")), "/tmp/x.ezp")
+	assert_eq(str(check.get_value("online", "api_key", "")), "legacy_key",
+		"legacy key preserved, never sent")
 	assert_eq(SourceScript.read_cfg_url(cfg_path), "https://levels.example.dev")
 
 	var missing: Dictionary = PublisherScript.read_config(_root.path_join("nope.cfg"))
@@ -688,7 +733,7 @@ func test_publish_error_mapping() -> void:
 
 func test_publish_injected_uploader() -> void:
 	var requests: Array = []
-	var publisher: Variant = PublisherScript.new("https://levels.example.dev", "key1",
+	var publisher: Variant = PublisherScript.new("https://levels.example.dev",
 		func(request: Dictionary, done: Callable) -> void:
 			requests.append(request)
 			done.call({"ok": true, "status": 201, "body": "{\"id\":\"demo\"}"}))
@@ -704,7 +749,7 @@ func test_publish_injected_uploader() -> void:
 
 	# No URL: clear error, uploader never runs.
 	var no_url_calls: Array = []
-	var no_url: Variant = PublisherScript.new("", "key",
+	var no_url: Variant = PublisherScript.new("",
 		func(_request: Dictionary, _done: Callable) -> void: no_url_calls.append(1))
 	var no_url_result: Array = []
 	no_url.publish({"title": "X"}, PackedByteArray(),
@@ -713,17 +758,8 @@ func test_publish_injected_uploader() -> void:
 	assert_true(str(no_url_result[0]["error"]).to_lower().contains("server url"))
 	assert_eq(no_url_calls.size(), 0)
 
-	# Empty key: clear error.
-	var no_key: Variant = PublisherScript.new("https://x.dev", "",
-		func(_request: Dictionary, _done: Callable) -> void: pass)
-	var no_key_result: Array = []
-	no_key.publish({"title": "X"}, PackedByteArray(),
-		func(r: Dictionary) -> void: no_key_result.append(r))
-	assert_false(bool(no_key_result[0]["ok"]))
-	assert_true(str(no_key_result[0]["error"]).to_lower().contains("api key"))
-
 	# Transport error maps through.
-	var failing: Variant = PublisherScript.new("https://x.dev", "k",
+	var failing: Variant = PublisherScript.new("https://x.dev",
 		func(_request: Dictionary, done: Callable) -> void:
 			done.call({"ok": false, "status": 0, "error": "No network."}))
 	var failing_result: Array = []

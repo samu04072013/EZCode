@@ -2,7 +2,7 @@ extends RefCounted
 ## Publishes the current project to the configured level server.
 ##
 ## Owns the slug, the request shape, project packaging, the persisted
-## server/key/author settings and the HTTP status mapping. The upload itself is
+## server/author settings and the HTTP status mapping. The upload itself is
 ## an injectable Callable, so tests (and captures) never touch the network:
 ##
 ## uploader: Callable(request: Dictionary, done: Callable) -> void
@@ -15,20 +15,17 @@ const SourceScript := preload("res://src/online/levels_source.gd")
 const CFG_PATH := "user://online_levels.cfg"
 const CFG_SECTION := "online"
 const URL_KEY := "catalog_url"
-const API_KEY := "api_key"
 const AUTHOR_KEY := "author"
 const UPLOAD_PATH := "api/levels"
 const MAX_ID := 64
 const MAX_TAGS := 8
 
 var base_url := ""
-var api_key := ""
 var uploader := Callable()
 
 
-func _init(base := "", key := "", post := Callable()) -> void:
-	base_url = base.strip_edges().trim_suffix("/")
-	api_key = key.strip_edges()
+func _init(base := "", post := Callable()) -> void:
+	base_url = SourceScript.normalize_base(base)
 	uploader = post
 
 
@@ -83,9 +80,8 @@ static func normalize_tags(value: Variant) -> Array:
 
 ## Builds the POST request for /api/levels. The payload is expected to be
 ## already base64 encoded in meta["payload_base64"] (or raw bytes).
-static func build_request(meta: Dictionary, base := "", key := "") -> Dictionary:
-	var target := (base if base != "" else str(meta.get("base_url", ""))).strip_edges().trim_suffix("/")
-	var api := (key if key != "" else str(meta.get("api_key", ""))).strip_edges()
+static func build_request(meta: Dictionary, base := "") -> Dictionary:
+	var target := SourceScript.normalize_base(base if base != "" else str(meta.get("base_url", "")))
 	var body := {
 		"id": slugify(str(meta.get("id", meta.get("title", "")))),
 		"title": str(meta.get("title", "")).strip_edges(),
@@ -97,8 +93,6 @@ static func build_request(meta: Dictionary, base := "", key := "") -> Dictionary
 		"payload_base64": str(meta.get("payload_base64", "")),
 	}
 	var headers := PackedStringArray(["Content-Type: application/json"])
-	if api != "":
-		headers.append("X-API-Key: " + api)
 	return {
 		"url": Model.join_url(target, UPLOAD_PATH),
 		"headers": headers,
@@ -111,22 +105,17 @@ static func build_request(meta: Dictionary, base := "", key := "") -> Dictionary
 ## { ok, status, error, id }.
 func publish(meta: Dictionary, payload: PackedByteArray, done: Callable) -> void:
 	var target := str(meta.get("base_url", base_url)).strip_edges()
-	var key := str(meta.get("api_key", api_key)).strip_edges()
 	if target == "":
 		done.call(_result(false, 0, "No server URL configured.", ""))
 		return
 	if not SourceScript.is_valid_base(target):
-		done.call(_result(false, 0, "Server URL must start with https:// (or http://).", ""))
-		return
-	if key == "":
-		done.call(_result(false, 0, "Add your API key to publish.", ""))
+		done.call(_result(false, 0, "Server URL must be http(s):// or a local path.", ""))
 		return
 	if not uploader.is_valid():
 		done.call(_result(false, 0, "No uploader available.", ""))
 		return
 	var enriched := meta.duplicate()
 	enriched["base_url"] = target
-	enriched["api_key"] = key
 	enriched["payload_base64"] = Marshalls.raw_to_base64(payload) if not payload.is_empty() else ""
 	var request := build_request(enriched)
 	uploader.call(request, func(raw: Dictionary) -> void:
@@ -161,9 +150,9 @@ static func normalize_response(raw: Dictionary, id := "") -> Dictionary:
 static func error_for_status(status: int) -> String:
 	match status:
 		401:
-			return "API key rejected (401). Check the key and try again."
+			return "The server rejected the publish (401)."
 		403:
-			return "This key is not allowed to publish (403)."
+			return "Publishing is not allowed (403)."
 		404:
 			return "Publish endpoint not found (404). Check the server URL."
 		409:
@@ -221,21 +210,20 @@ static func _remove(path: String) -> void:
 # --------------------------------------------------------------------------
 
 static func read_config(cfg_path := CFG_PATH) -> Dictionary:
-	var out := {"catalog_url": "", "api_key": "", "author": ""}
+	var out := {"catalog_url": "", "author": ""}
 	var cfg := ConfigFile.new()
 	if cfg.load(cfg_path) != OK:
 		return out
 	out["catalog_url"] = str(cfg.get_value(CFG_SECTION, URL_KEY, "")).strip_edges()
-	out["api_key"] = str(cfg.get_value(CFG_SECTION, API_KEY, "")).strip_edges()
 	out["author"] = str(cfg.get_value(CFG_SECTION, AUTHOR_KEY, "")).strip_edges()
 	return out
 
 
-## Load-modify-save, so likes/installed sections written by the browser stay.
+## Load-modify-save, so likes/installed sections and any legacy keys stay.
 static func save_config(cfg_path: String, values: Dictionary) -> Error:
 	var cfg := ConfigFile.new()
 	cfg.load(cfg_path)
-	for key in [URL_KEY, API_KEY, AUTHOR_KEY]:
+	for key in [URL_KEY, AUTHOR_KEY]:
 		if values.has(key):
 			cfg.set_value(CFG_SECTION, key, str(values[key]).strip_edges())
 	var dir := cfg_path.get_base_dir()
